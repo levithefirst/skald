@@ -1,0 +1,22 @@
+{
+  "name": "skald",
+  "version": "1.0.0",
+  "description": "Hand your phone to grandma: Skald interviews her, remembers, and writes the family storybook.",
+  "main": "server.js",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "demo": "DEMO_MODE=1 node server.js",
+    "seed": "node scripts/seed.js",
+    "reset": "node scripts/reset.js",
+    "smoke": "node scripts/smoke.js",
+    "test": "node --test test/"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}
