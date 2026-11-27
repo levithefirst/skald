@@ -176,7 +176,7 @@
       thinking(false);
       renderStory(j.story); renderQuestion(j.question, j.recalled);
       speak(j.question, j.audioUrl); warn(j.warnings);
-      $('main').focus();
+      $('main').focus({ preventScroll: true });
     } catch (e) { thinking(false); toast(e.message, true); }
   }
   $('new-story').onclick = function () { $('result').hidden = true; openSession(true); };

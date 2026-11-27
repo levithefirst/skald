@@ -1,0 +1,127 @@
+<p align="center"><img src="public/logo.png" alt="Skald logo: a rocking chair whose rocker is a sound wave" width="160"></p>
+
+# Skald
+
+**Hand your phone to grandma. Skald interviews her about her life, remembers what she told it last time, asks about the gaps, and writes each story into a family storybook in Box. Every chapter gets a QR code that wakes a sleeping Sprite and plays her telling it in her own voice.**
+
+## Why
+
+- **Stories vanish.** The best ones are told once at a dinner table and never written down.
+- **Nobody remembers last week's story.** Family interviews stall because nobody follows up on "and then what happened to the boat?"
+- **Recipes die with grandma.** "A handful of this, cook it until it's ready" can't be cooked by anyone else.
+
+<!-- Replace with a GIF of the demo: docs/demo.gif -->
+![Skald demo (screenshot placeholder)](docs/screenshot.png)
+
+## What it does
+
+1. **Push-to-talk interview.** One big *Hold to talk* button. Her answer goes to Deepgram speech-to-text; Skald's next question is spoken with Deepgram text-to-speech and shown in large type. Every answer's audio clip is saved on the Sprite's disk.
+2. **Memory follow-ups.** Every answer is embedded with Pinecone hosted inference and stored in the family's namespace. The next session opens with something like *"Last week you mentioned Uncle Tunde's boat. What happened to the boat in the end?"*
+3. **Gap-spotting.** After each answer, an Ollama Cloud model updates a JSON story map (who, where, when, what happened, how it ended) and Skald asks about the most interesting missing piece. A *Story gaps* card ticks off as they fill.
+4. **Chapters to Box.** When the gaps are filled, or she taps *Make it a chapter*, Skald writes a first-person chapter in her own words. A checker rejects any name, place or number she never said, and unknowns become `[ask Grandma]`. Markdown, a styled HTML page, the QR and her clips are uploaded to `Skald – Family Storybook/<Person>/Chapter NN – <title>`.
+5. **QR wake and play.** Each chapter has a public `/s/<id>` page (random 10-character id) that plays **her original recordings**, never synthesized speech and never a cloned voice. Scanning it wakes the Sprite, and the page says how long the wake took. A printable *heirloom tag* page holds four QR tags to tie to the boat photo or the recipe box.
+6. **Recipe mode.** *Tell me a recipe* cross-examines her until the dish can be cooked: exact quantities ("a handful: how big a hand?"), times, heat, how to tell it is done, and the secret. The result is a recipe card uploaded to `Recipes/`.
+7. **Family view.** `/family` is a read-only list of chapters and recipes with play buttons. `/` and the API sit behind a family passcode.
+
+## How it uses Sprites
+
+- **Persistent disk.** Storytellers, answers, audio clips, chapters and QR codes live as JSON and files under `data/` on the Sprite, so there is no database to run.
+- **Sleeps for free, wakes on the QR scan.** A printed tag can sit on a recipe box for years. When someone scans it, the request wakes the Sprite, the `/s/<id>` page loads, and the page shows *"Skald's Sprite woke up in N ms to play this."* The listen page is plain server-rendered HTML with no framework, so it is fast on a cold start. The interview client retries with *"Skald is waking up…"* for up to about 30 seconds.
+- **Connectors, so no key touches the box.** Every external call goes through the Sprites connector gateway (`https://api.sprites.dev/v1/gateway/<provider>/<connection>/…`), which injects the credential. The code, the `.env` and the logs never contain an API key. See [`docs/connectors.md`](docs/connectors.md).
+
+| Connector | Used for |
+|---|---|
+| **Deepgram** | `POST /v1/listen` for her answers (nova-3) and `POST /v1/speak` for Skald's questions (Aura 2) |
+| **Ollama Cloud** | Story maps, gap-spotting, next questions and chapter writing (`SKALD_MODEL`, default `gpt-oss:20b`, at most 800 tokens per call) |
+| **Pinecone** | Hosted embeddings (`multilingual-e5-large`) and upsert/query in one namespace per family. Embeddings are cached on disk |
+| **Box** | Folder tree and uploads of chapters, recipe cards, clips and QR images |
+
+If any connector fails, the UI says so plainly and Skald keeps working: you can type her answer, the browser reads the question aloud, a built-in interviewer takes over, memory falls back to a local vector store, and chapters wait on the Sprite with a *Retry Box* button.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  phone["Grandma's phone<br/>public/index.html + app.js"] -- "hold to talk (audio)" --> server
+  qr["Printed QR tag"] -- "scan wakes the Sprite" --> listen["/s/&lt;id&gt; listen page"]
+  subgraph sprite["Fly Sprite (sleeps when idle)"]
+    server["server.js<br/>plain Node http :8080"]
+    listen --> server
+    server --> disk[("data/<br/>people · audio · chapters · QR")]
+  end
+  server -- "Sprites connector gateway<br/>(credentials injected, never in the app)" --> gw{{api.sprites.dev/v1/gateway}}
+  gw --> dg["Deepgram<br/>STT + TTS"]
+  gw --> ol["Ollama Cloud<br/>story map · questions · chapters"]
+  gw --> pc["Pinecone<br/>embed + memory"]
+  gw --> box["Box<br/>Family Storybook folder"]
+```
+
+## Run it yourself
+
+You need a Fly.io account with Sprites, plus accounts with Deepgram, Ollama Cloud, Pinecone and Box.
+
+1. **Create a Sprite** whose name starts with `skald`:
+   ```bash
+   sprite create skald-storybook
+   sprite console -s skald-storybook   # then, inside the Sprite:
+   git clone <your fork of this repo> skald && cd skald
+   ```
+2. **Add the four connectors** in the Fly dashboard (Sprites → Connectors): Deepgram, Ollama Cloud, Pinecone and Box. Paste each key there (Box uses OAuth). Set each access policy to the name prefix **`skald`**. In Pinecone, create a serverless index named `skald` with dimension 1024 and the cosine metric.
+3. **Check the connectors** from inside the Sprite:
+   ```bash
+   npm i && npm run smoke     # prints OK / FAIL per connector, never a secret
+   ```
+4. **Seed and start:**
+   ```bash
+   npm run seed               # Grandma Ada: 2 past sessions + 1 finished chapter with a QR
+   DEMO_MODE=1 SKALD_PASSCODE=pick-one SKALD_PUBLIC_URL=https://<sprite-url> npm start
+   ```
+   To keep it running across wakes, register it as a Sprite service and make the URL public so QR scans work:
+   ```bash
+   sprite-env services create skald --cmd node --args server.js --http-port 8080 \
+     --env "SKALD_PASSCODE=pick-one,SKALD_PUBLIC_URL=https://<sprite-url>,DEMO_MODE=1"
+   sprite url update --auth public
+   ```
+   The `/s/` listen pages are public. Everything else asks for the passcode.
+
+Local development works without a Sprite: every connector reports "not set up" and the local fallbacks run the whole demo.
+
+| Command | What it does |
+|---|---|
+| `npm start` | Serve on port 8080 |
+| `npm run seed` | Create Grandma Ada, embed her answers, write and upload one chapter |
+| `npm run reset` | Delete `data/` and the Pinecone namespaces (asks first; `--yes` skips the prompt) |
+| `npm test` | node:test suite with mocked Deepgram, Ollama, Pinecone and Box |
+| `npm run smoke` | Call each connector once and print OK/FAIL |
+
+| Env var (not secrets) | Default | Purpose |
+|---|---|---|
+| `SKALD_PASSCODE` | unset (open) | Family passcode for `/`, `/family` and the API |
+| `SKALD_PUBLIC_URL` | `http://localhost:8080` | Base URL printed into QR codes |
+| `DEMO_MODE` | unset | `1` opens Grandma Ada on the first screen |
+| `SKALD_MODEL` | `gpt-oss:20b` | Ollama Cloud model |
+| `SKALD_VOICE` / `SKALD_DEMO_VOICE` | `aura-2-thalia-en` / `aura-2-hera-en` | Deepgram voices for Skald / seeded demo clips |
+| `SKALD_PINECONE_INDEX` | `skald` | Pinecone index name |
+| `SKALD_GW_DEEPGRAM` etc. | discovered | Pin a connector's gateway base URL |
+
+### Seed audio
+
+`npm run seed` uses `seed/audio/01…08.(webm|m4a|mp3|wav)` if they exist. These should be real recordings made with the storyteller's consent, in the answer order in `scripts/seed-data.js`. Otherwise it generates the clips with Deepgram text-to-speech. Those are **labelled "demo voice" in the UI**, because they are not grandma. Without Deepgram it uses a placeholder tone.
+
+## Privacy
+
+- **Family passcode** on the interview, the family view and the API. The secret lives in the Sprite env and is never committed. Listen links use random 10-character ids.
+- **Real clips only.** The QR page plays only her original recordings. Skald never clones or synthesizes her voice. TTS is used only for Skald's own questions and for clearly labelled demo seed data.
+- **No invented facts.** Chapters are checked against her words, and anything unknown becomes `[ask Grandma]`.
+- **No keys in the app.** The connector gateway holds the credentials.
+- **`npm run reset`** wipes everything on the Sprite and in Pinecone. Box files stay in your Box account to keep or delete.
+
+## Credits
+
+Speech by [Deepgram](https://deepgram.com), language model by [Ollama Cloud](https://ollama.com), memory by [Pinecone](https://www.pinecone.io), storage by [Box](https://www.box.com), hosting on [Fly.io Sprites](https://sprites.dev). QR codes by [`qrcode`](https://www.npmjs.com/package/qrcode). Fonts: Fraunces and Atkinson Hyperlegible (Google Fonts). The Grandma Ada stories are fictional demo data.
+
+Built during **Fly.io Hacksgiving, 23–29 Nov 2026**.
+
+## License
+
+[MIT](LICENSE)

@@ -83,7 +83,7 @@ blockquote{margin:1rem 0;padding:.25rem 1rem;border-left:4px solid var(--primary
 input{width:100%;min-height:56px;font:inherit;padding:.6rem 1rem;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
 ul.list{list-style:none;padding:0}ul.list li{display:flex;gap:.75rem;align-items:center;justify-content:space-between;border-top:1px solid var(--border);padding:.8rem 0}`;
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">`;
-const page = (title, body, head = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/logo.png">${FONTS}<style>${PAGE_CSS}</style>${head}</head><body><main>${body}</main></body></html>`;
+const page = (title, body, head = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/logo-192.png">${FONTS}<style>${PAGE_CSS}</style>${head}</head><body><main>${body}</main></body></html>`;
 
 function listenPage(ch) {
   const clips = ch.clips.map((c, i) => `/s/${ch.id}/clip/${i}`);
@@ -92,7 +92,7 @@ function listenPage(ch) {
     : mdToHtml(ch.body);
   const demo = ch.clips.some((c) => c.demo);
   return page(`${ch.title} · Skald`, `
-<a class="brand" href="/"><img src="/logo.png" alt="">Skald</a>
+<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a>
 <p class="muted" style="margin:.75rem 0 0">${ch.mode === 'recipe' ? 'Recipe card' : `Chapter ${ch.number}`} · ${esc(ch.personName)} · ${esc(ch.date)}</p>
 <h1>${esc(ch.title)}</h1>
 <div class="card">
@@ -112,12 +112,12 @@ a.onended=()=>{if(++i<c.length){a.src=c[i];a.play();np.textContent='Clip '+(i+1)
 function tagPage(ch, qrUrl) {
   return page(`Heirloom tag · ${ch.title}`, `
 <style>main{max-width:none}.tags{display:flex;flex-wrap:wrap;gap:1rem}.tag{width:2.75in;border:2px dashed var(--border);border-radius:14px;padding:.75rem;text-align:center;background:#fff;color:#2B1E16}.tag img{width:100%;height:auto}.tag h2{font-size:1.05rem;margin:.25rem 0}.tag p{margin:0;font-size:.8rem;color:#6B5B4E}@media print{.noprint{display:none}body{background:#fff}}</style>
-<div class="noprint"><a class="brand" href="/s/${ch.id}"><img src="/logo.png" alt="">Skald</a><p>Print, cut out, and tie it to the ${ch.mode === 'recipe' ? 'recipe box' : 'object this story belongs to'}.</p><button class="btn" type="button" onclick="print()">Print tags</button></div>
+<div class="noprint"><a class="brand" href="/s/${ch.id}"><img src="/logo-192.png" alt="">Skald</a><p>Print, cut out, and tie it to the ${ch.mode === 'recipe' ? 'recipe box' : 'object this story belongs to'}.</p><button class="btn" type="button" onclick="print()">Print tags</button></div>
 <div class="tags">${[1, 2, 3, 4].map(() => `<div class="tag"><img src="${qrUrl}" alt="QR code linking to ${esc(ch.title)}"><h2>${esc(ch.title)}</h2><p>Scan to hear ${esc(ch.personName)} tell it</p></div>`).join('')}</div>`);
 }
 
 function loginPage(err) {
-  return page('Skald · Family passcode', `<a class="brand" href="/"><img src="/logo.png" alt="">Skald</a><h1>Family passcode</h1>
+  return page('Skald · Family passcode', `<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a><h1>Family passcode</h1>
 <form method="post" action="/login" class="card"><label for="pc">Enter the family passcode</label><input id="pc" name="passcode" type="password" autocomplete="current-password" required autofocus>
 ${err ? `<p role="alert" style="color:var(--danger)">That passcode did not match.</p>` : ''}<p><button class="btn" type="submit">Open the storybook</button></p></form>`);
 }
@@ -127,7 +127,7 @@ function familyPage() {
   const people = store.people.list();
   const row = (c) => `<li><div><strong>${esc(c.title)}</strong><br><span class="tiny muted">${c.mode === 'recipe' ? 'Recipe' : 'Chapter ' + c.number} · ${esc(c.personName)} · ${esc(c.date)}${c.box?.ok ? ` · <a href="${esc(c.box.url)}">Box ✓</a>` : ''}</span></div><a class="btn" href="/s/${c.id}" aria-label="Play ${esc(c.title)}">▶ Play</a></li>`;
   const stories = chs.filter((c) => c.mode !== 'recipe'), recipes = chs.filter((c) => c.mode === 'recipe');
-  return page('Family storybook · Skald', `<a class="brand" href="/"><img src="/logo.png" alt="">Skald</a><h1>Family storybook</h1>
+  return page('Family storybook · Skald', `<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a><h1>Family storybook</h1>
 <p class="muted">${people.length} storyteller${people.length === 1 ? '' : 's'} · ${stories.length} chapter${stories.length === 1 ? '' : 's'} · ${recipes.length} recipe${recipes.length === 1 ? '' : 's'}</p>
 <section class="card"><h2>Chapters</h2>${stories.length ? `<ul class="list">${stories.map(row).join('')}</ul>` : '<p class="muted">No chapters yet. Hand the phone to someone and press Hold to talk.</p>'}</section>
 <section class="card"><h2>Recipes</h2>${recipes.length ? `<ul class="list">${recipes.map(row).join('')}</ul>` : '<p class="muted">No recipes yet. Try “Tell me a recipe”.</p>'}</section>
