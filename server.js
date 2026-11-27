@@ -1,0 +1,225 @@
+// Skald: one plain Node http server. Binds to 8080 (the Sprite URL proxy target).
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const store = require('./lib/store');
+const { createSkald } = require('./lib/skald');
+const { esc, mdToHtml } = require('./lib/chapters');
+const gateway = require('./lib/gateway');
+
+const PORT = Number(process.env.PORT || 8080);
+const PUBLIC = path.join(__dirname, 'public');
+const BOOT_MS = Math.round(process.uptime() * 1000);
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webm': 'audio/webm', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+
+function secret() {
+  const f = store.p('.secret');
+  let s = fs.existsSync(f) && fs.readFileSync(f, 'utf8');
+  if (!s) { s = crypto.randomBytes(32).toString('hex'); store.ensureDir(store.DATA); fs.writeFileSync(f, s, { mode: 0o600 }); }
+  return s;
+}
+const passcode = () => process.env.SKALD_PASSCODE || '';
+const token = () => crypto.createHmac('sha256', secret()).update(passcode()).digest('hex').slice(0, 32);
+function authed(req) {
+  if (!passcode()) return true;
+  const m = /(?:^|;\s*)skald=([a-f0-9]+)/.exec(req.headers.cookie || '');
+  return !!m && crypto.timingSafeEqual(Buffer.from(m[1].padEnd(32, '0').slice(0, 32)), Buffer.from(token()));
+}
+
+function send(res, status, body, type = 'application/json', extra = {}) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  res.writeHead(status, { 'Content-Type': type, 'Content-Length': buf.length, 'X-Content-Type-Options': 'nosniff', ...extra });
+  res.end(buf);
+}
+const json = (res, obj, status = 200) => send(res, status, obj);
+function readBody(req, limit = 9 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let n = 0;
+    req.on('data', (c) => { n += c.length; if (n > limit) { reject(Object.assign(new Error('Recording too long (max ~8 MB)'), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+async function readJSONBody(req) { const b = await readBody(req, 1024 * 1024); try { return b.length ? JSON.parse(b) : {}; } catch { return {}; } }
+
+// Static or data file with Range support (iOS Safari needs it for <audio>).
+function sendFile(req, res, file, cache = 'public, max-age=300') {
+  let st;
+  try { st = fs.statSync(file); } catch { return send(res, 404, 'Not found', 'text/plain'); }
+  const type = MIME[path.extname(file)] || 'application/octet-stream';
+  const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+  if (range) {
+    const start = range[1] ? +range[1] : st.size - +range[2];
+    const end = range[1] && range[2] ? Math.min(+range[2], st.size - 1) : st.size - 1;
+    if (start >= st.size || start < 0) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+    res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, 'Cache-Control': cache });
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': cache });
+  fs.createReadStream(file).pipe(res);
+}
+
+// Time from process start to the first request it served: on a Sprite that is the wake.
+let FIRST_HIT_MS = null;
+function wakeNote() {
+  const up = process.uptime();
+  if (FIRST_HIT_MS != null && up < 120) return `Skald's Sprite woke up in ${FIRST_HIT_MS} ms to play this.`;
+  const m = Math.round(up / 60);
+  return `Skald's Sprite was already awake (up ${m < 60 ? m + ' min' : Math.round(m / 60) + ' h'}).`;
+}
+
+const PAGE_CSS = `:root{--bg:#FBF6EE;--surface:#FFFFFF;--text:#2B1E16;--muted:#6B5B4E;--primary:#A84B24;--on-primary:#FFFFFF;--accent:#46624A;--danger:#A3262A;--border:#E3D5C1}
+@media (prefers-color-scheme:dark){:root{--bg:#17120E;--surface:#221A15;--text:#F3EADF;--muted:#B8A897;--primary:#E8915F;--on-primary:#1A0F0A;--accent:#93B596;--danger:#F08A84;--border:#3D3029}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:18px/1.6 'Atkinson Hyperlegible',system-ui,sans-serif}
+main{max-width:38rem;margin:0 auto;padding:1.25rem 1rem 3rem}h1,h2{font-family:Fraunces,Georgia,serif;line-height:1.2}h1{font-size:2rem;margin:.25rem 0 1rem}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.2rem;margin:1rem 0}
+.muted{color:var(--muted)}a{color:var(--primary)}mark{background:transparent;color:var(--primary);font-weight:700}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:56px;padding:.8rem 1.4rem;border-radius:999px;border:0;background:var(--primary);color:var(--on-primary);font:700 1.1rem inherit;font-family:inherit;cursor:pointer;text-decoration:none}
+.btn:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+blockquote{margin:1rem 0;padding:.25rem 1rem;border-left:4px solid var(--primary);font-family:Fraunces,Georgia,serif;font-size:1.25rem}
+.brand{display:flex;align-items:center;gap:.6rem;font-family:Fraunces,Georgia,serif;font-weight:600;font-size:1.25rem;color:var(--text);text-decoration:none}.brand img{width:40px;height:40px;border-radius:8px}
+.tiny{font-size:.85rem}.badge{display:inline-block;border:1px solid var(--border);border-radius:999px;padding:0 .6rem;font-size:.85rem;color:var(--muted)}
+input{width:100%;min-height:56px;font:inherit;padding:.6rem 1rem;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+ul.list{list-style:none;padding:0}ul.list li{display:flex;gap:.75rem;align-items:center;justify-content:space-between;border-top:1px solid var(--border);padding:.8rem 0}`;
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">`;
+const page = (title, body, head = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/logo.png">${FONTS}<style>${PAGE_CSS}</style>${head}</head><body><main>${body}</main></body></html>`;
+
+function listenPage(ch) {
+  const clips = ch.clips.map((c, i) => `/s/${ch.id}/clip/${i}`);
+  const body = ch.mode === 'recipe'
+    ? `<h2>Ingredients</h2><ul>${ch.recipe.ingredients.map((i) => `<li><b>${esc(i.quantity)}</b> ${esc(i.item)}</li>`).join('')}</ul><h2>Method</h2><ol>${ch.recipe.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol><p><b>Times:</b> ${esc(ch.recipe.times)}<br><b>Heat:</b> ${esc(ch.recipe.heat)}<br><b>Done when:</b> ${esc(ch.recipe.doneness)}</p><h2>${esc(ch.personName)}'s note</h2><p><em>${esc(ch.recipe.note)}</em></p>`
+    : mdToHtml(ch.body);
+  const demo = ch.clips.some((c) => c.demo);
+  return page(`${ch.title} · Skald`, `
+<a class="brand" href="/"><img src="/logo.png" alt="">Skald</a>
+<p class="muted" style="margin:.75rem 0 0">${ch.mode === 'recipe' ? 'Recipe card' : `Chapter ${ch.number}`} · ${esc(ch.personName)} · ${esc(ch.date)}</p>
+<h1>${esc(ch.title)}</h1>
+<div class="card">
+${clips.length ? `<button class="btn" id="play" type="button" aria-label="Play ${esc(ch.personName)} telling this story">▶ Hear ${esc(ch.personName)} tell it</button>
+<audio id="a" preload="auto" src="${clips[0]}"></audio>
+<p class="tiny muted" id="np" aria-live="polite">${clips.length} clip${clips.length > 1 ? 's' : ''} in ${esc(ch.personName.split(' ')[0])}'s own recorded voice.${demo ? ' <span class="badge">demo voice</span>' : ''}</p>` : '<p class="muted">No recording for this one yet.</p>'}
+</div>
+${ch.pullQuote ? `<blockquote>“${esc(ch.pullQuote)}”</blockquote>` : ''}
+<article>${body}</article>
+<p class="tiny muted" id="wake">${esc(wakeNote())}</p>
+<p class="tiny"><a href="/s/${ch.id}/tag">Print heirloom tag</a> · <a href="/s/${ch.id}/page">Printable page</a></p>
+<script>(()=>{const c=${JSON.stringify(clips)};let i=0;const a=document.getElementById('a'),b=document.getElementById('play'),np=document.getElementById('np');if(!a)return;
+b.onclick=()=>{if(a.paused){a.play();b.textContent='❚❚ Pause';}else{a.pause();b.textContent='▶ Keep listening';}};
+a.onended=()=>{if(++i<c.length){a.src=c[i];a.play();np.textContent='Clip '+(i+1)+' of '+c.length;}else{i=0;a.src=c[0];b.textContent='▶ Hear it again';}};})();</script>`);
+}
+
+function tagPage(ch, qrUrl) {
+  return page(`Heirloom tag · ${ch.title}`, `
+<style>main{max-width:none}.tags{display:flex;flex-wrap:wrap;gap:1rem}.tag{width:2.75in;border:2px dashed var(--border);border-radius:14px;padding:.75rem;text-align:center;background:#fff;color:#2B1E16}.tag img{width:100%;height:auto}.tag h2{font-size:1.05rem;margin:.25rem 0}.tag p{margin:0;font-size:.8rem;color:#6B5B4E}@media print{.noprint{display:none}body{background:#fff}}</style>
+<div class="noprint"><a class="brand" href="/s/${ch.id}"><img src="/logo.png" alt="">Skald</a><p>Print, cut out, and tie it to the ${ch.mode === 'recipe' ? 'recipe box' : 'object this story belongs to'}.</p><button class="btn" type="button" onclick="print()">Print tags</button></div>
+<div class="tags">${[1, 2, 3, 4].map(() => `<div class="tag"><img src="${qrUrl}" alt="QR code linking to ${esc(ch.title)}"><h2>${esc(ch.title)}</h2><p>Scan to hear ${esc(ch.personName)} tell it</p></div>`).join('')}</div>`);
+}
+
+function loginPage(err) {
+  return page('Skald · Family passcode', `<a class="brand" href="/"><img src="/logo.png" alt="">Skald</a><h1>Family passcode</h1>
+<form method="post" action="/login" class="card"><label for="pc">Enter the family passcode</label><input id="pc" name="passcode" type="password" autocomplete="current-password" required autofocus>
+${err ? `<p role="alert" style="color:var(--danger)">That passcode did not match.</p>` : ''}<p><button class="btn" type="submit">Open the storybook</button></p></form>`);
+}
+
+function familyPage() {
+  const chs = store.chapters.list();
+  const people = store.people.list();
+  const row = (c) => `<li><div><strong>${esc(c.title)}</strong><br><span class="tiny muted">${c.mode === 'recipe' ? 'Recipe' : 'Chapter ' + c.number} · ${esc(c.personName)} · ${esc(c.date)}${c.box?.ok ? ` · <a href="${esc(c.box.url)}">Box ✓</a>` : ''}</span></div><a class="btn" href="/s/${c.id}" aria-label="Play ${esc(c.title)}">▶ Play</a></li>`;
+  const stories = chs.filter((c) => c.mode !== 'recipe'), recipes = chs.filter((c) => c.mode === 'recipe');
+  return page('Family storybook · Skald', `<a class="brand" href="/"><img src="/logo.png" alt="">Skald</a><h1>Family storybook</h1>
+<p class="muted">${people.length} storyteller${people.length === 1 ? '' : 's'} · ${stories.length} chapter${stories.length === 1 ? '' : 's'} · ${recipes.length} recipe${recipes.length === 1 ? '' : 's'}</p>
+<section class="card"><h2>Chapters</h2>${stories.length ? `<ul class="list">${stories.map(row).join('')}</ul>` : '<p class="muted">No chapters yet. Hand the phone to someone and press Hold to talk.</p>'}</section>
+<section class="card"><h2>Recipes</h2>${recipes.length ? `<ul class="list">${recipes.map(row).join('')}</ul>` : '<p class="muted">No recipes yet. Try “Tell me a recipe”.</p>'}</section>
+<p><a href="/">← Back to the interview</a></p>`);
+}
+
+function createServer(skald = createSkald()) {
+  return http.createServer(async (req, res) => {
+    if (FIRST_HIT_MS == null) FIRST_HIT_MS = Math.round(process.uptime() * 1000);
+    const url = new URL(req.url, 'http://x');
+    const p = url.pathname;
+    try {
+      if (p === '/healthz') return json(res, { ok: true, uptime: process.uptime() });
+
+      // ----- public listen routes (QR targets) -----
+      let m = /^\/s\/([a-z0-9]{10})(?:\/(clip\/(\d+)|qr\.png|tag|page))?$/.exec(p);
+      if (m && req.method === 'GET') {
+        const ch = store.chapters.get(m[1]);
+        if (!ch) return send(res, 404, page('Not found', '<h1>That tag is not in the storybook.</h1><p><a href="/">Open Skald</a></p>'), 'text/html; charset=utf-8');
+        if (!m[2]) return send(res, 200, listenPage(ch), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+        if (m[3] !== undefined) {
+          const clip = ch.clips[+m[3]];
+          if (!clip) return send(res, 404, 'No such clip', 'text/plain');
+          return sendFile(req, res, store.p(clip.path), 'public, max-age=86400');
+        }
+        if (m[2] === 'qr.png') return sendFile(req, res, store.p('chapters', ch.id, 'qr.png'));
+        if (m[2] === 'tag') return send(res, 200, tagPage(ch, `/s/${ch.id}/qr.png`), 'text/html; charset=utf-8');
+        if (m[2] === 'page') return sendFile(req, res, store.p('chapters', ch.id, 'chapter.html'), 'no-store');
+      }
+
+      // ----- passcode -----
+      if (p === '/login' && req.method === 'POST') {
+        const body = new URLSearchParams((await readBody(req, 4096)).toString());
+        if (passcode() && body.get('passcode') === passcode()) {
+          res.writeHead(303, { Location: '/', 'Set-Cookie': `skald=${token()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}` });
+          return res.end();
+        }
+        return send(res, 401, loginPage(true), 'text/html; charset=utf-8');
+      }
+
+      // ----- static assets (no secrets in public/) -----
+      if (req.method === 'GET' && p !== '/' && !p.startsWith('/api/') && p !== '/family') {
+        const f = path.normalize(path.join(PUBLIC, p));
+        if (f.startsWith(PUBLIC + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile()) return sendFile(req, res, f, 'public, max-age=3600');
+      }
+
+      if (!authed(req)) {
+        if (p.startsWith('/api/')) return json(res, { error: 'Family passcode needed', login: true }, 401);
+        return send(res, 401, loginPage(false), 'text/html; charset=utf-8');
+      }
+
+      if (p === '/' && req.method === 'GET') return sendFile(req, res, path.join(PUBLIC, 'index.html'), 'no-store');
+      if (p === '/family' && req.method === 'GET') return send(res, 200, familyPage(), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+
+      // ----- API -----
+      if (p === '/api/config') return json(res, { demoMode: process.env.DEMO_MODE === '1', demoPerson: process.env.DEMO_MODE === '1' ? 'grandma-ada' : null, passcode: !!passcode(), model: require('./lib/clients').MODEL, uptime: process.uptime() });
+      if (p === '/api/status') return json(res, { connectors: Object.fromEntries(Object.entries(await gateway.discover()).map(([k]) => [k, true])), health: skald.health, uptime: process.uptime() });
+      if (p === '/api/people' && req.method === 'GET') return json(res, { people: store.people.list().map(skald.personView) });
+      if (p === '/api/people' && req.method === 'POST') {
+        const b = await readJSONBody(req);
+        if (!b.name || !String(b.name).trim()) return json(res, { error: 'Give the storyteller a name' }, 400);
+        return json(res, { person: skald.personView(store.people.create({ name: b.name, family: b.family })) });
+      }
+      if ((m = /^\/api\/people\/([a-z0-9-]+)\/open$/.exec(p)) && req.method === 'POST') {
+        const b = await readJSONBody(req);
+        return json(res, await skald.open(m[1], b.mode, { fresh: !!b.fresh }));
+      }
+      if ((m = /^\/api\/people\/([a-z0-9-]+)\/stories\/([a-z0-9]+)\/answer$/.exec(p)) && req.method === 'POST') {
+        const type = String(req.headers['content-type'] || '');
+        if (type.startsWith('application/json')) return json(res, await skald.answer(m[1], m[2], await readJSONBody(req)));
+        const audio = await readBody(req);
+        return json(res, await skald.answer(m[1], m[2], { audio, mime: type.split(';')[0] || 'audio/webm' }));
+      }
+      if ((m = /^\/api\/people\/([a-z0-9-]+)\/stories\/([a-z0-9]+)\/chapter$/.exec(p)) && req.method === 'POST') return json(res, await skald.makeChapter(m[1], m[2]));
+      if ((m = /^\/api\/chapters\/([a-z0-9]{10})\/sync$/.exec(p)) && req.method === 'POST') return json(res, await skald.resync(m[1]));
+      if (p === '/api/chapters') return json(res, { chapters: store.chapters.list().map(skald.chapterView) });
+      if ((m = /^\/api\/tts\/([a-f0-9]{40}\.mp3)$/.exec(p))) return sendFile(req, res, store.p('tts', m[1]), 'public, max-age=86400');
+
+      return send(res, 404, { error: 'Not found' });
+    } catch (e) {
+      const status = e.status || 500;
+      if (status >= 500) console.error('[skald]', e.message);
+      return json(res, { error: status >= 500 ? 'Skald tripped over something: ' + e.message.slice(0, 120) : e.message }, status);
+    }
+  });
+}
+
+if (require.main === module) {
+  store.ensureDir(store.DATA);
+  createServer().listen(PORT, '0.0.0.0', () => {
+    console.log(`Skald listening on :${PORT} (boot ${BOOT_MS} ms)${process.env.DEMO_MODE === '1' ? ' · DEMO_MODE' : ''}${passcode() ? '' : ' · no SKALD_PASSCODE set, / is open'}`);
+  });
+}
+
+module.exports = { createServer, wakeNote };

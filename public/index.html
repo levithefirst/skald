@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Skald · family storybook</title>
+  <meta name="description" content="Skald interviews grandma about her life, remembers last week's story, and writes the family storybook.">
+  <meta name="theme-color" content="#FBF6EE">
+  <link rel="icon" href="/logo.png">
+  <link rel="apple-touch-icon" href="/logo.png">
+  <script>
+    // Theme before paint: saved choice, else system.
+    (function () {
+      var t = null; try { t = localStorage.getItem('skald-theme'); } catch (e) {}
+      var dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', dark);
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the interview</a>
+  <div id="waking" class="waking" role="status" hidden>Skald is waking up…</div>
+  <header class="top">
+    <a class="brand" href="/" aria-label="Skald home"><img src="/logo.png" alt="" width="40" height="40"><span>Skald</span></a>
+    <div class="top-actions">
+      <button id="who" class="chip" type="button" aria-label="Change storyteller" hidden></button>
+      <button id="theme" class="icon-btn" type="button" aria-label="Switch to dark theme">☾</button>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <!-- Storyteller picker / empty state -->
+    <section id="picker" class="view" hidden aria-labelledby="picker-h">
+      <h1 id="picker-h" class="title">Who is telling stories today?</h1>
+      <p class="muted">Hand the phone over. Skald asks the questions, remembers what was said last time, and writes it all into the family storybook.</p>
+      <ul id="people" class="people"></ul>
+      <form id="new-person" class="card" autocomplete="off">
+        <h2 class="h2">Start a new storyteller</h2>
+        <label for="np-name">Their name</label>
+        <input id="np-name" name="name" placeholder="e.g. Grandma Ada" required maxlength="60">
+        <label for="np-family">Family name (shared storybook)</label>
+        <input id="np-family" name="family" placeholder="e.g. Okafor" maxlength="40">
+        <button class="btn primary" type="submit">Start interviewing</button>
+      </form>
+    </section>
+
+    <!-- Interview -->
+    <section id="interview" class="view" hidden aria-labelledby="q-label">
+      <p id="fallbacks" class="fallbacks" hidden></p>
+      <div class="modes" role="radiogroup" aria-label="What are we recording?">
+        <button type="button" role="radio" aria-checked="true" data-mode="story" class="mode">Life story</button>
+        <button type="button" role="radio" aria-checked="false" data-mode="recipe" class="mode">Tell me a recipe</button>
+      </div>
+
+      <article class="card qcard" aria-live="polite" aria-busy="false" id="qcard">
+        <p id="q-label" class="eyebrow">Skald asks</p>
+        <p id="question" class="question"></p>
+        <div id="shimmer" class="shimmer" hidden aria-hidden="true"><span></span><span></span><span></span></div>
+        <div id="recalled" class="recalled" hidden></div>
+        <button id="replay" class="btn ghost small" type="button" aria-label="Hear the question again">🔊 Hear it again</button>
+      </article>
+
+      <div class="talk-wrap">
+        <button id="talk" class="talk" type="button" aria-describedby="talk-hint">
+          <span class="talk-ring" aria-hidden="true"></span>
+          <span id="talk-label">Hold to talk</span>
+        </button>
+        <p id="talk-hint" class="muted center small">Press and hold while you answer. Let go when you are done. Keyboard: hold Space.</p>
+        <button id="type-toggle" class="linkish" type="button" aria-expanded="false" aria-controls="type-form">Type the answer instead</button>
+        <form id="type-form" class="card" hidden>
+          <label for="type-text">Her answer</label>
+          <textarea id="type-text" rows="4" placeholder="Type what she said…"></textarea>
+          <button class="btn primary" type="submit">Send answer</button>
+        </form>
+      </div>
+
+      <div id="said" class="card said" hidden>
+        <p class="eyebrow">You said</p>
+        <p id="said-text"></p>
+      </div>
+
+      <section class="card" aria-labelledby="gaps-h">
+        <h2 id="gaps-h" class="h2">Story gaps <span id="gap-count" class="badge"></span></h2>
+        <ul id="gaps" class="gaps"></ul>
+      </section>
+
+      <div class="actions">
+        <button id="make" class="btn primary" type="button" disabled>Make it a chapter</button>
+        <button id="new-story" class="btn ghost" type="button">Start a new story</button>
+      </div>
+
+      <section id="result" class="card result" hidden aria-live="polite"></section>
+
+      <nav class="foot" aria-label="More">
+        <a href="/family">Family storybook</a>
+        <button id="switch" class="linkish" type="button">Start a new storyteller</button>
+      </nav>
+    </section>
+  </main>
+
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
