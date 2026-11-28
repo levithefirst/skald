@@ -97,8 +97,8 @@ test('a model that never answers: the turn returns at the budget with an answer-
   const llm = { chat: () => { calls++; return new Promise(() => {}); } }; // ignores timeoutMs on purpose
   const warns = [];
   const t0 = Date.now();
-  const r = await iv.updateStory(llm, seedPerson(), story(ANSWER), [], (e) => warns.push(e.message), { budgetMs: 400 });
-  assert.ok(Date.now() - t0 < 900, `waited ${Date.now() - t0} ms past a 400 ms budget`);
+  const r = await iv.updateStory(llm, seedPerson(), story(ANSWER), [], (e) => warns.push(e.message), { budgetMs: 400 }); // floor: 1.5 s
+  assert.ok(Date.now() - t0 < 2300, `waited ${Date.now() - t0} ms past a 1.5 s budget`);
   assert.strictEqual(calls, 1, 'never chains a retry after a timeout');
   assert.strictEqual(r.source, 'local');
   assert.match(warns[0], /time budget/);
@@ -204,7 +204,7 @@ test('chapter writing has a budget too: a model that hangs falls back to her own
   const t0 = Date.now();
   const ch = await iv.writeChapter({ chat: () => new Promise(() => {}) }, seedPerson(), seedPerson().stories[0], (e) => warns.push(e.message));
   delete process.env.SKALD_CHAPTER_MODEL_MS;
-  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+  assert.ok(Date.now() - t0 < 2300, `took ${Date.now() - t0} ms`); // 400 ms is clamped up to the 1.5 s floor
   assert.strictEqual(ch.source, 'local');
   assert.match(warns[0], /time budget/);
   assert.match(ch.body, /akara/);
