@@ -327,7 +327,10 @@ function createServer(skald = createSkald()) {
 
 if (require.main === module) {
   store.ensureDir(store.DATA);
-  createServer().listen(PORT, '0.0.0.0', () => {
+  const srv = createServer();
+  // The Sprites edge proxy reuses upstream connections; Node's 5 s default closes them first and the proxy stalls ~11 s on the race.
+  srv.keepAliveTimeout = 65000; srv.headersTimeout = 66000;
+  srv.listen(PORT, '0.0.0.0', () => {
     console.log(`Skald listening on :${PORT} (boot ${BOOT_MS} ms)${process.env.DEMO_MODE === '1' ? ' · DEMO_MODE' : ''}${passcode() ? '' : ' · no SKALD_PASSCODE set, / is open'}`);
   });
 }
