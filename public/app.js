@@ -85,7 +85,7 @@
   // ---------- rendering ----------
   function thinking(on) {
     state.busy = on;
-    $('shimmer').hidden = !on; $('question').hidden = on;
+    $('shimmer').hidden = !on; $('thinking').hidden = !on; $('question').hidden = on;
     $('qcard').setAttribute('aria-busy', on ? 'true' : 'false');
     $('talk').disabled = on; $('make').disabled = on || !(state.story && state.story.answers.length);
     $('talk-label').textContent = on ? 'Skald is thinking…' : 'Hold to talk';
