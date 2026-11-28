@@ -56,3 +56,9 @@ test('recipe card marks the missing quantity', () => {
   assert.strictEqual(card.ingredients.find((i) => i.item === 'scotch bonnet').quantity, '[ask Grandma]');
   assert.match(card.note, /burn just a little/);
 });
+
+test('findInventedFacts ignores sentence-initial grammar words and I-contractions but still flags names and numbers', () => {
+  const src = ['My father and Uncle Tunde kept a small boat at Apapa in 1962. A storm broke it.'];
+  assert.deepStrictEqual(iv.findInventedFacts("Changed everything. I'll never forget the storm at Apapa.", src), []);
+  assert.deepStrictEqual(iv.findInventedFacts('It broke at Apapa. Then Uncle Bayo came in 1970.', src).sort(), ['1970', 'Bayo'].sort());
+});

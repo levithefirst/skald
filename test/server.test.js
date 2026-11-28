@@ -132,3 +132,12 @@ test('Box connector refuses uploads (403): chapter is still written to Box as a 
   assert.ok(idx[2].some((n) => n.startsWith('Quote - ')));
   assert.ok(idx[2].every((n) => n === n.trim()), 'Box rejects names with trailing whitespace');
 });
+
+test('login: constant-time check and 429 after 8 wrong passcodes', async (t) => {
+  const m = mocks();
+  const { server, base } = await boot(m, { SKALD_PASSCODE: 'open-sesame' });
+  t.after(() => { server.close(); delete process.env.SKALD_PASSCODE; });
+  const login = (pw) => fetch(base + '/login', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': '203.0.113.7' }, body: 'passcode=' + pw });
+  for (let i = 0; i < 8; i++) assert.strictEqual((await login('nope' + i)).status, 401);
+  assert.strictEqual((await login('open-sesame')).status, 429, 'locked out even with the right code');
+});

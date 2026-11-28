@@ -19,6 +19,7 @@ function secret() {
   if (!s) { s = crypto.randomBytes(32).toString('hex'); store.ensureDir(store.DATA); fs.writeFileSync(f, s, { mode: 0o600 }); }
   return s;
 }
+const loginFails = new Map(); // ip -> failed-login timestamps (8 per 10 minutes, then 429)
 const passcode = () => process.env.SKALD_PASSCODE || '';
 const token = () => crypto.createHmac('sha256', secret()).update(passcode()).digest('hex').slice(0, 32);
 function authed(req) {
@@ -161,10 +162,16 @@ function createServer(skald = createSkald()) {
       // ----- passcode -----
       if (p === '/login' && req.method === 'POST') {
         const body = new URLSearchParams((await readBody(req, 4096)).toString());
-        if (passcode() && body.get('passcode') === passcode()) {
+        const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+        const rec = (loginFails.get(ip) || []).filter((t) => Date.now() - t < 10 * 60 * 1000);
+        if (rec.length >= 8) return send(res, 429, loginPage(true), 'text/html; charset=utf-8', { 'Retry-After': '600' });
+        const given = Buffer.from(body.get('passcode') || '');
+        const want = Buffer.from(passcode());
+        if (passcode() && given.length === want.length && require('crypto').timingSafeEqual(given, want)) {
           res.writeHead(303, { Location: '/', 'Set-Cookie': `skald=${token()}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}` });
           return res.end();
         }
+        rec.push(Date.now()); loginFails.set(ip, rec);
         return send(res, 401, loginPage(true), 'text/html; charset=utf-8');
       }
 
