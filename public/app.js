@@ -36,6 +36,8 @@
   var degraded = {};
   var NAMES = { deepgram: 'speech', ollama: 'story model', pinecone: 'Pinecone memory', box: 'Box' };
   function warn(list) {
+    // The public sandbox never shows the "working offline" banner: the fallbacks are written to be good.
+    if (state.guest) { $('fallbacks').hidden = true; (list || []).forEach(function (w) { if (w.connector === 'deepgram' && !degraded.deepgram) { degraded.deepgram = true; toast(w.message, true); } }); return; }
     (list || []).forEach(function (w) {
       if (!degraded[w.connector]) toast(w.message, true);
       degraded[w.connector] = true;
@@ -104,6 +106,8 @@
       $('replay').textContent = '🔊 Hear it again'; $('replay').classList.remove('pulse');
       a.play().catch(function () { $('replay').textContent = '▶ Tap to hear Skald’s question'; $('replay').classList.add('pulse'); });
       a.onplaying = function () { $('replay').classList.remove('pulse'); };
+      // Audio is synthesized after the question is sent; if that fails, the browser's own voice reads it.
+      a.onerror = function () { if (window.speechSynthesis && text) { var u = new SpeechSynthesisUtterance(text); u.rate = 0.92; speechSynthesis.speak(u); } };
     } else if (window.speechSynthesis && text) {
       var u = new SpeechSynthesisUtterance(text); u.rate = 0.92; speechSynthesis.speak(u);
     }
@@ -294,7 +298,7 @@
     thinking(true); clearErr();
     $('question').hidden = true;
     try {
-      var j = await postJSON('/api/people/' + state.person.id + '/stories/' + state.story.id + '/chapter');
+      var j = await postJSON('/api/people/' + state.person.id + '/stories/' + state.story.id + '/chapter', { background: true });
       thinking(false);
       warn(j.warnings);
       renderResult(j.chapter);
@@ -303,15 +307,34 @@
   }
   $('make').onclick = makeChapter;
 
+  var polling = null;
+  function pollBox(id) {
+    clearTimeout(polling);
+    var tries = 0;
+    (function tick() {
+      polling = setTimeout(async function () {
+        try {
+          var j = await api('/api/chapters/' + id);
+          if (j.chapter.box && j.chapter.box.pending && ++tries < 25) return tick();
+          renderResult(j.chapter);
+        } catch (e) { /* leave the "Filing in Box…" line; the chapter itself is safe */ }
+      }, 1500);
+    })();
+  }
   function renderResult(ch) {
     var r = $('result'); r.hidden = false; r.innerHTML = '';
     var img = document.createElement('img'); img.src = ch.qr; img.alt = 'QR code for ' + ch.title; r.appendChild(img);
     var p = document.createElement('p'); p.className = 'eyebrow'; p.textContent = ch.mode === 'recipe' ? 'Recipe card saved' : 'Chapter ' + ch.number + ' saved'; r.appendChild(p);
     var h = document.createElement('h3'); h.textContent = ch.title; r.appendChild(h);
-    var s = document.createElement('p');
-    if (ch.box && ch.box.ok) { s.className = 'ok'; s.innerHTML = (ch.box.mode === 'folders' ? 'Filed in Box ✓ ' : 'Saved to Box ✓ '); var a = document.createElement('a'); a.href = ch.box.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open in Box'; s.appendChild(a); }
-    else { s.className = 'warn'; s.textContent = 'Saved on the Sprite. Box is not connected yet. '; var b = document.createElement('button'); b.className = 'linkish'; b.type = 'button'; b.textContent = 'Retry Box'; b.onclick = async function () { try { var j = await postJSON('/api/chapters/' + ch.id + '/sync'); warn(j.warnings); renderResult(j.chapter); } catch (e) { toast(e.message, true); } }; s.appendChild(b); }
-    r.appendChild(s);
+    // Box status only where it is honest and useful: never for sandbox guests (they are never filed in Box),
+    // and the connector only accepts folders, so say "filed", not "uploaded".
+    if (ch.box) {
+      var s = document.createElement('p');
+      if (ch.box.pending) { s.className = 'muted'; s.textContent = 'Filing in Box…'; pollBox(ch.id); }
+      else if (ch.box.ok) { s.className = 'ok'; s.textContent = ch.box.mode === 'folders' ? 'Filed in Box ✓ (folder tree; the connector does not accept file uploads) ' : 'Saved to Box ✓ '; var a = document.createElement('a'); a.href = ch.box.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open in Box'; s.appendChild(a); }
+      else { s.className = 'warn'; s.textContent = 'Saved on the Sprite. Box did not take it this time. '; var b = document.createElement('button'); b.className = 'linkish'; b.type = 'button'; b.textContent = 'Retry Box'; b.onclick = async function () { try { var j = await postJSON('/api/chapters/' + ch.id + '/sync'); warn(j.warnings); renderResult(j.chapter); } catch (e) { toast(e.message, true); } }; s.appendChild(b); }
+      r.appendChild(s);
+    }
     var links = document.createElement('div'); links.className = 'links';
     [['▶ Listen page', ch.listen], ['Heirloom tag', ch.tag], ['Printable page', ch.html]].forEach(function (l) { var a = document.createElement('a'); a.className = 'btn ghost small'; a.href = l[1]; a.textContent = l[0]; a.target = '_blank'; links.appendChild(a); });
     r.appendChild(links);
@@ -322,6 +345,7 @@
   (async function boot() {
     try {
       var cfg = await api('/api/config');
+      state.guest = !!cfg.guest;
       if (cfg.guest) $('sandbox').hidden = false;
       var saved = null; try { saved = localStorage.getItem('skald-person'); } catch (e) {}
       var want = cfg.demoPerson || saved;

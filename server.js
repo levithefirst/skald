@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const store = require('./lib/store');
 const { createSkald } = require('./lib/skald');
-const { esc, mdToHtml } = require('./lib/chapters');
+const { esc, mdToHtml, softAsk } = require('./lib/chapters');
 const gateway = require('./lib/gateway');
 const guests = require('./lib/guest');
 
@@ -72,7 +72,7 @@ const PAGE_CSS = `:root{--bg:#FBF6EE;--surface:#FFFFFF;--text:#2B1E16;--muted:#6
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:18px/1.6 'Atkinson Hyperlegible',system-ui,sans-serif}
 main{max-width:38rem;margin:0 auto;padding:1.25rem 1rem 3rem}h1,h2{font-family:Fraunces,Georgia,serif;line-height:1.2}h1{font-size:2rem;margin:.25rem 0 1rem}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.2rem;margin:1rem 0}
-.muted{color:var(--muted)}a{color:var(--primary)}mark{background:transparent;color:var(--primary);font-weight:700}
+.muted{color:var(--muted)}a{color:var(--primary)}mark{background:transparent;color:var(--primary);font-weight:700}.still{color:var(--muted);font-style:italic}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:56px;padding:.8rem 1.4rem;border-radius:999px;border:0;background:var(--primary);color:var(--on-primary);font:700 1.1rem inherit;font-family:inherit;cursor:pointer;text-decoration:none}
 .btn:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 blockquote{margin:1rem 0;padding:.25rem 1rem;border-left:4px solid var(--primary);font-family:Fraunces,Georgia,serif;font-size:1.25rem}
@@ -90,7 +90,7 @@ const page = (title, body, head = '', desc = DESC) => `<!doctype html><html lang
 function listenPage(ch) {
   const clips = ch.clips.map((c, i) => `/s/${ch.id}/clip/${i}`);
   const body = ch.mode === 'recipe'
-    ? `<h2>Ingredients</h2><ul>${ch.recipe.ingredients.map((i) => `<li><b>${esc(i.quantity)}</b> ${esc(i.item)}</li>`).join('')}</ul><h2>Method</h2><ol>${ch.recipe.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol><p><b>Times:</b> ${esc(ch.recipe.times)}<br><b>Heat:</b> ${esc(ch.recipe.heat)}<br><b>Done when:</b> ${esc(ch.recipe.doneness)}</p><h2>${esc(ch.personName)}'s note</h2><p><em>${esc(ch.recipe.note)}</em></p>`
+    ? `<h2>Ingredients</h2><ul>${ch.recipe.ingredients.map((i) => `<li><b>${esc(softAsk(i.quantity))}</b> ${esc(i.item)}</li>`).join('')}</ul><h2>Method</h2><ol>${ch.recipe.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol><p><b>Times:</b> ${esc(softAsk(ch.recipe.times))}<br><b>Heat:</b> ${esc(softAsk(ch.recipe.heat))}<br><b>Done when:</b> ${esc(softAsk(ch.recipe.doneness))}</p><h2>${esc(ch.personName)}'s note</h2><p><em>${esc(softAsk(ch.recipe.note))}</em></p>`
     : mdToHtml(ch.body);
   const demo = ch.clips.some((c) => c.demo);
   return page(`${ch.title} · Skald`, `
@@ -254,7 +254,7 @@ function createServer(skald = createSkald()) {
         if (m[2] === 'tag') return send(res, 200, tagPage(ch, `/s/${ch.id}/qr.png`), 'text/html; charset=utf-8');
         if (m[2] === 'export.zip') {
           const dir = store.p('chapters', ch.id);
-          const files = [{ name: 'README.txt', data: `Skald chapter export: ${ch.title}\nStoryteller: ${ch.personName}\nListen: ${ch.listenUrl}\nThe Sprites Box connector blocks file uploads, so this ZIP is how the full chapter leaves the Sprite.\n` }, { name: 'chapter.md', data: fs.readFileSync(path.join(dir, 'chapter.md')) }, { name: 'qr.png', data: fs.readFileSync(path.join(dir, 'qr.png')) }];
+          const files = [{ name: 'README.txt', data: `Skald chapter export: ${ch.title}\nStoryteller: ${ch.personName}\nListen: ${ch.listenUrl}\nThe Sprites Box connector blocks file uploads, so this ZIP is how the full chapter leaves the Sprite.\n` }, { name: 'chapter.md', data: require('./lib/chapters').toMarkdown(ch) }, { name: 'qr.png', data: fs.readFileSync(path.join(dir, 'qr.png')) }];
           const qr = fs.readFileSync(path.join(dir, 'qr.png'));
           files.push({ name: 'chapter.html', data: require('./lib/chapters').toHtml(ch, 'data:image/png;base64,' + qr.toString('base64')) });
           ch.clips.forEach((c, i) => { const abs = store.p(c.path); if (fs.existsSync(abs)) files.push({ name: `clip-${i + 1}${path.extname(c.path)}`, data: fs.readFileSync(abs) }); });
@@ -363,10 +363,17 @@ function createServer(skald = createSkald()) {
         const audio = await readBody(req);
         return json(res, await skald.answer(m[1], m[2], { audio, mime: type.split(';')[0] || 'audio/webm' }));
       }
-      if ((m = /^\/api\/people\/([a-z0-9-]+)\/stories\/([a-z0-9]+)\/chapter$/.exec(p)) && req.method === 'POST') return json(res, await skald.makeChapter(m[1], m[2]));
+      if ((m = /^\/api\/people\/([a-z0-9-]+)\/stories\/([a-z0-9]+)\/chapter$/.exec(p)) && req.method === 'POST') {
+        const b = await readJSONBody(req);
+        return json(res, await skald.makeChapter(m[1], m[2], { background: !!b.background }));
+      }
+      if ((m = /^\/api\/chapters\/([a-z0-9]{10})$/.exec(p)) && req.method === 'GET') return json(res, skald.chapterStatus(m[1]));
       if ((m = /^\/api\/chapters\/([a-z0-9]{10})\/sync$/.exec(p)) && req.method === 'POST') return json(res, await skald.resync(m[1]));
       if (p === '/api/chapters') return json(res, { chapters: store.chapters.list().map(skald.chapterView) });
-      if ((m = /^\/api\/tts\/([a-f0-9]{40}\.mp3)$/.exec(p))) return sendFile(req, res, store.p('tts', m[1]), 'public, max-age=86400');
+      if ((m = /^\/api\/tts\/([a-f0-9]{40}\.mp3)$/.exec(p))) {
+        const f = await skald.ttsFile(m[1]); // waits for a synthesis that is still running
+        return f ? sendFile(req, res, f, 'public, max-age=86400') : send(res, 404, 'No audio for that question', 'text/plain');
+      }
 
       return send(res, 404, { error: 'Not found' });
     } catch (e) {
