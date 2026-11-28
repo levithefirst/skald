@@ -360,7 +360,8 @@ function createServer(skald = createSkald()) {
       }
       if ((m = /^\/api\/people\/([a-z0-9-]+)\/open$/.exec(p)) && req.method === 'POST') {
         const b = await readJSONBody(req);
-        if (guest) await guests.whenSeeded(guest.id);
+        // Seeding the guest's memory in Pinecone must not hold the first screen: wait briefly, then open on the local copy.
+        if (guest) await Promise.race([guests.whenSeeded(guest.id), new Promise((r) => setTimeout(r, Number(process.env.SKALD_SEED_WAIT_MS || 2500)).unref?.())]);
         return json(res, await skald.open(m[1], b.mode, { fresh: !!b.fresh }));
       }
       if ((m = /^\/api\/people\/([a-z0-9-]+)\/stories\/([a-z0-9]+)\/answer$/.exec(p)) && req.method === 'POST') {
@@ -390,6 +391,14 @@ function createServer(skald = createSkald()) {
   });
 }
 
+// After the server is listening. Nothing here is awaited by a request: find the connectors first (so the first visitor
+// does not pay for it, and so the model load below does not starve that lookup), then load the Sprite model.
+function onListening(app, { gw = gateway, waitMs = 2000 } = {}) {
+  const found = Promise.resolve().then(() => gw.discover()).then((b) => console.log(`gateway connectors: ${Object.keys(b || {}).join(', ') || 'none found yet (will keep retrying)'}`)).catch(() => {});
+  let t; const pause = new Promise((r) => { t = setTimeout(r, waitMs); });
+  return Promise.race([found, pause]).then(() => { clearTimeout(t); return app.warm({ force: true }); }).catch(() => false);
+}
+
 if (require.main === module) {
   store.ensureDir(store.DATA);
   const app = createSkald();
@@ -398,9 +407,8 @@ if (require.main === module) {
   srv.keepAliveTimeout = 65000; srv.headersTimeout = 66000;
   srv.listen(PORT, '0.0.0.0', () => {
     console.log(`Skald listening on :${PORT} (boot ${BOOT_MS} ms)${process.env.DEMO_MODE === '1' ? ' · DEMO_MODE' : ''}${passcode() ? '' : ' · no SKALD_PASSCODE set, / is open'}`);
-    // Load the Sprite model now (same num_ctx and keep_alive the interview uses) so the first visitor does not pay for it.
-    if (!/^(0|off|false|no)$/i.test(process.env.SKALD_LOCAL_WARM || '')) app.warm({ force: true });
+    onListening(app);
   });
 }
 
-module.exports = { createServer, wakeNote };
+module.exports = { createServer, wakeNote, onListening };

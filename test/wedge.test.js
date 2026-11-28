@@ -17,6 +17,9 @@ const deadCloud = async () => { throw Object.assign(new Error('ollama: HTTP 402'
 const story = () => ({ id: 's1', mode: 'story', title: '', answers: [{ question: 'q', text: ANSWER }], map: { gaps: [] } });
 const hangs = () => ({ calls: [], chat(m, o) { this.calls.push(o); return new Promise(() => {}); } });
 
+// These tests assert that nothing stays open, so background warm-up (tested in regress.test.js) is off.
+process.env.SKALD_LOCAL_WARM = '0';
+
 // A fake Ollama on a real socket. mode: 'stuck' never replies; 'serial' queues requests like a single runner, where
 // the first request never replies and only frees the runner when its client hangs up; later ones answer at once.
 function fakeOllama(mode) {
