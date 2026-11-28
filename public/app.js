@@ -47,20 +47,46 @@
 
   // ---------- API with cold-start retry ----------
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function fail(msg, retry) {
+    thinking(false);
+    $('waking').hidden = true;
+    var box = $('errbox');
+    if (box) {
+      box.hidden = false; box.innerHTML = '';
+      var p = document.createElement('p'); p.textContent = msg; box.appendChild(p);
+      if (retry) {
+        var b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = 'Retry';
+        b.onclick = function () { box.hidden = true; retry(); };
+        box.appendChild(b);
+      }
+    }
+    toast(msg, true);
+  }
+  function clearErr() { if ($('errbox')) $('errbox').hidden = true; }
   async function api(path, opts) {
     opts = opts || {};
     var started = Date.now(), attempt = 0;
+    var isPost = (opts.method || 'GET').toUpperCase() === 'POST';
     while (true) {
+      var timer;
       try {
-        var r = await fetch(path, opts);
-        if ([502, 503, 504].indexOf(r.status) >= 0) throw new Error('waking');
+        var ctrl = new AbortController();
+        timer = setTimeout(function () { ctrl.abort(); }, isPost ? 20000 : 30000);
+        var r = await fetch(path, Object.assign({}, opts, { signal: ctrl.signal }));
+        clearTimeout(timer);
+        if ([502, 503, 504].indexOf(r.status) >= 0) {
+          if (isPost && attempt >= 1) throw Object.assign(new Error('Skald did not finish that turn. You can retry — your words are still here.'), { fatal: true });
+          throw new Error('waking');
+        }
         $('waking').hidden = true;
         var j = await r.json().catch(function () { return {}; });
         if (r.status === 401 && j.login) { location.href = '/'; throw new Error('Passcode needed'); }
         if (!r.ok) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { fatal: true });
         return j;
       } catch (e) {
-        if (e.fatal || Date.now() - started > 35000) { $('waking').hidden = true; throw e; }
+        if (timer) clearTimeout(timer);
+        if (e && e.name === 'AbortError') throw Object.assign(new Error('That turn took too long. Retry, and Skald will use the simple interviewer if the model is slow.'), { fatal: true });
+        if (e.fatal || Date.now() - started > (isPost ? 22000 : 35000)) { $('waking').hidden = true; throw e; }
         $('waking').hidden = false;
         await sleep(Math.min(1000 * Math.pow(1.6, attempt++), 5000));
       }
@@ -179,7 +205,7 @@
       renderStory(j.story); renderQuestion(j.question, j.recalled, j.memory);
       speak(j.question, j.audioUrl); warn(j.warnings);
       $('main').focus({ preventScroll: true });
-    } catch (e) { thinking(false); toast(e.message, true); }
+    } catch (e) { fail(e.message, function () { openSession(fresh); }); }
   }
   $('new-story').onclick = function () { $('result').hidden = true; openSession(true); };
 
@@ -234,17 +260,17 @@
     } catch (e) { thinking(false); toast(e.message, true); }
   }
   async function sendText(text) {
-    thinking(true);
+    thinking(true); clearErr();
     try {
       var body = { text: text };
       if (state.pendingClip) { body.clipPath = state.pendingClip.path; body.clipMime = state.pendingClip.mime; }
       var j = await postJSON('/api/people/' + state.person.id + '/stories/' + state.story.id + '/answer', body);
       state.pendingClip = null;
       handleAnswer(j);
-    } catch (e) { thinking(false); toast(e.message, true); }
+    } catch (e) { fail(e.message, function () { sendText(text); }); }
   }
   function handleAnswer(j) {
-    thinking(false);
+    thinking(false); clearErr();
     warn(j.warnings);
     if (j.needText) { state.pendingClip = j.pendingClip; openType('I kept the recording. Type what she said and it will be saved with her voice.'); return; }
     $('type-form').hidden = true; $('type-toggle').setAttribute('aria-expanded', 'false');
@@ -265,16 +291,15 @@
   // ---------- chapters ----------
   async function makeChapter() {
     if (!state.story || !state.story.answers.length) return;
-    thinking(true);
+    thinking(true); clearErr();
     $('question').hidden = true;
     try {
       var j = await postJSON('/api/people/' + state.person.id + '/stories/' + state.story.id + '/chapter');
       thinking(false);
       warn(j.warnings);
       renderResult(j.chapter);
-      // Next story starts fresh in the same mode.
-      openSession(false);
-    } catch (e) { thinking(false); toast(e.message, true); }
+      // Leave the chapter (and its /s/ link) on screen; do not start a new story automatically.
+    } catch (e) { fail(e.message, makeChapter); }
   }
   $('make').onclick = makeChapter;
 

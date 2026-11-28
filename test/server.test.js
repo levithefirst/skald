@@ -184,6 +184,14 @@ test('public sandbox: /try gives a guest their own copy; guests cannot reach the
   assert.match(open.audioUrl, /^\/api\/tts\/[a-f0-9]{40}\.mp3$/);
   assert.strictEqual((await fetch(base + open.audioUrl, { headers: gh })).status, 200, 'guest can hear the spoken question');
   assert.strictEqual((await fetch(base + open.audioUrl)).status, 401, 'TTS stays gated without the guest cookie');
+  const ans = await (await fetch(base + `/api/people/${cfg.demoPerson}/stories/${open.story.id}/answer`, { method: 'POST', headers: gh, body: JSON.stringify({ text: 'Pepper the goat ate the jollof at a naming ceremony in Ibadan.' }) })).json();
+  assert.ok(ans.question, 'guest answer returns a next question');
+  const { chapter } = await (await fetch(base + `/api/people/${cfg.demoPerson}/stories/${open.story.id}/chapter`, { method: 'POST', headers: gh })).json();
+  assert.match(chapter.listen, /^\/s\/[a-z0-9]{10}$/);
+  assert.strictEqual((await fetch(base + chapter.listen)).status, 200, 'guest chapter listen page is public');
+  const fresh = await (await fetch(base + `/api/people/${cfg.demoPerson}/open`, { method: 'POST', headers: gh, body: '{"mode":"story","fresh":true}' })).json();
+  assert.strictEqual(fresh.memory, 'pinecone');
+  assert.match(fresh.question, /Pepper|jollof|Ibadan|goat|Tunde|boat|akara|Itoku/i, 'new session opener quotes a recalled memory');
   assert.strictEqual((await fetch(base + '/api/people', { headers: { cookie: 'skaldg=guest-aaaaaaaa.' + '0'.repeat(24) } })).status, 401, 'forged cookie rejected');
 });
 
