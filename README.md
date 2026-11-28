@@ -12,7 +12,9 @@
 
 ![Skald: the interview screen](docs/screenshot.png)
 
-**Try the live listen page (public, wakes the Sprite):** the demo chapter *Selling akara at Itoku market*, played in a labelled demo voice, is at <https://skald-b63ei.sprites.app/s/bruhwudcm5>. The interview app itself sits behind a family passcode.
+**Try it now, no passcode: <https://skald-b63ei.sprites.app/try>.** It gives you your own throwaway copy of Grandma Ada (her saved answers and memory), rate-limited, never touching a real storybook. Talk or type, watch Skald remember last week's story, then make it a chapter.
+
+**Or hear a finished chapter (public listen page):** the demo chapter *Selling akara at Itoku market*, played in a labelled demo voice, is at <https://skald-b63ei.sprites.app/s/bruhwudcm5>. The interview app itself sits behind a family passcode.
 
 ## Why it's an agent, not a form
 
@@ -31,7 +33,7 @@ Skald runs a loop on its own computer: it **listens** (speech-to-text), **rememb
 ## How it uses Sprites
 
 - **Persistent disk.** Storytellers, answers, audio clips, chapters and QR codes live as JSON and files under `data/` on the Sprite, so there is no database to run.
-- **Sleeps for free, wakes on the QR scan.** A printed tag can sit on a recipe box for years. When someone scans it, the request wakes the Sprite, the `/s/<id>` page loads, and the page shows *"Skald's Sprite woke up in N ms to play this."* The listen page is plain server-rendered HTML with no framework, so it is fast on a cold start. The interview client retries with *"Skald is waking up…"* for up to about 30 seconds.
+- **Sleeps for free, wakes on the QR scan.** A printed tag can sit on a recipe box for years. When someone scans it, the request wakes the Sprite, the `/s/<id>` page loads, and the page shows a cold-start note with the server's boot time in milliseconds (the Sprite's own resume time is not included) The listen page is plain server-rendered HTML with no framework, so it is fast on a cold start. The interview client retries with *"Skald is waking up…"* for up to about 30 seconds.
 - **Connectors, so no key touches the box.** Every external call goes through the Sprites connector gateway (`https://api.sprites.dev/v1/gateway/<provider>/<connection>/…`), which injects the credential. The code, the `.env` and the logs never contain an API key. See [`docs/connectors.md`](docs/connectors.md).
 
 | Connector | Used for |

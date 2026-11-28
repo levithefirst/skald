@@ -247,6 +247,7 @@
     if (j.needText) { state.pendingClip = j.pendingClip; openType('I kept the recording. Type what she said and it will be saved with her voice.'); return; }
     $('type-form').hidden = true; $('type-toggle').setAttribute('aria-expanded', 'false');
     renderStory(j.story); renderQuestion(j.question, j.recalled);
+    if (j.engine) { var e = $('engine'); e.textContent = 'Next question by: ' + j.engine; e.hidden = false; }
     speak(j.question, j.audioUrl);
     if (j.story.complete && !j.story.chapterId) { toast(j.story.mode === 'recipe' ? 'That recipe is cookable now. Making the card…' : 'That story feels complete. Writing the chapter…'); makeChapter(); }
   }

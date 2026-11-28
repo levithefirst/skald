@@ -55,7 +55,7 @@ test('interview loop: memory opening, audio answer, chapter to Box, QR plays her
 
   const page = await fetch(base + chapter.listen).then((r) => r.text());
   assert.match(page, /Hear Grandma Ada tell it/);
-  assert.match(page, /woke up in \d+ ms|already awake/);
+  assert.match(page, /Cold start: .*\d+ ms|already awake/);
   const clip = await fetch(base + `/s/${chapter.id}/clip/0`);
   assert.strictEqual(clip.headers.get('content-type'), 'audio/webm');
   assert.strictEqual(Buffer.from(await clip.arrayBuffer()).toString(), 'clip-of-grandma-ada-a4', 'QR route plays her original first clip');

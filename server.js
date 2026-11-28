@@ -62,7 +62,7 @@ function sendFile(req, res, file, cache = 'public, max-age=300') {
 let FIRST_HIT_MS = null;
 function wakeNote() {
   const up = process.uptime();
-  if (FIRST_HIT_MS != null && up < 120) return `Skald's Sprite woke up in ${FIRST_HIT_MS} ms to play this.`;
+  if (FIRST_HIT_MS != null && up < 120) return `Cold start: Skald's server was up in ${FIRST_HIT_MS} ms after the Sprite woke (VM resume time not included).`;
   const m = Math.round(up / 60);
   return `Skald's Sprite was already awake (up ${m < 60 ? m + ' min' : Math.round(m / 60) + ' h'}).`;
 }
@@ -145,7 +145,7 @@ function createServer(skald = createSkald()) {
       let m = /^\/s\/([a-z0-9]{10})(?:\/(clip\/(\d+)|qr\.png|tag|page))?$/.exec(p);
       if (m && (req.method === 'GET' || req.method === 'HEAD')) {
         const ch = store.chapters.get(m[1]);
-        if (!ch) return send(res, 404, page('Not found', '<h1>That tag is not in the storybook.</h1><p><a href="/">Open Skald</a></p>'), 'text/html; charset=utf-8');
+        if (!ch) return send(res, 404, page('Not found', '<h1>That tag is not in the storybook.</h1><p><a href="/try">Try Skald in the public sandbox</a></p>'), 'text/html; charset=utf-8');
         if (!m[2]) return send(res, 200, listenPage(ch), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
         if (m[3] !== undefined) {
           const clip = ch.clips[+m[3]];
