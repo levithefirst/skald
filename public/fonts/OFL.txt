@@ -1,0 +1,3 @@
+Instrument Serif (c) The Instrument Serif Project Authors, and Inter (c) The Inter Project Authors.
+Both are licensed under the SIL Open Font License, Version 1.1: https://openfontlicense.org
+Latin subsets as served by Google Fonts, self-hosted so the landing page makes no third-party requests.

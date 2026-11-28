@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const store = require('./lib/store');
 const { createSkald } = require('./lib/skald');
 const { esc, mdToHtml, softAsk } = require('./lib/chapters');
+const { landingPage, DEMO_ID } = require('./lib/landing');
 const gateway = require('./lib/gateway');
 const guests = require('./lib/guest');
 const timing = require('./lib/timing');
@@ -13,7 +14,7 @@ const timing = require('./lib/timing');
 const PORT = Number(process.env.PORT || 8080);
 const PUBLIC = path.join(__dirname, 'public');
 const BOOT_MS = Math.round(process.uptime() * 1000);
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webm': 'audio/webm', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webm': 'audio/webm', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
 const secret = require('./lib/signingkey');
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
@@ -119,65 +120,12 @@ function tagPage(ch, qrUrl) {
 <div class="tags">${[1, 2, 3, 4].map(() => `<div class="tag"><img src="${qrUrl}" alt="QR code linking to ${esc(ch.title)}"><h2>${esc(ch.title)}</h2><p>Scan to hear ${esc(ch.personName)} tell it</p></div>`).join('')}</div>`);
 }
 
-const LAND_CSS = `.land{max-width:72rem}.land .brand{margin-bottom:1rem}
-.hero{display:grid;gap:1.5rem;align-items:center}
-@media(min-width:900px){.land{padding:2rem 2rem 4rem}.hero{grid-template-columns:1.15fr .85fr;gap:3rem;min-height:72vh}}
-.kick{font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:700;margin:0}
-.big{font-family:Fraunces,'Iowan Old Style','Palatino Linotype',Georgia,serif;font-weight:600;font-size:clamp(2.6rem,9vw,5.4rem);line-height:.98;letter-spacing:-.02em;margin:.4rem 0 1rem}
-.big em{font-style:italic;color:var(--primary);position:relative;white-space:nowrap}
-.big em::after{content:"";position:absolute;left:0;right:0;bottom:.02em;height:.07em;background:var(--primary);transform-origin:left;animation:ink 1.4s .3s cubic-bezier(.2,.7,.2,1) both}
-@keyframes ink{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-.lede{font-size:1.1rem;max-width:34rem;margin:0 0 1.25rem}
-.ctas{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}.btn.alt{background:transparent;color:var(--text);border:2px solid var(--border)}
-.page{background:var(--surface);border:1px solid var(--border);border-radius:6px 18px 18px 6px;padding:1.4rem 1.3rem 1.2rem;box-shadow:0 1px 0 var(--border),0 18px 40px -18px rgba(43,30,22,.35);position:relative}
-.page::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--primary);border-radius:6px 0 0 6px}
-.page .ch{font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0}
-.page h2{font-size:1.6rem;margin:.3rem 0 .6rem}
-.page blockquote{border:0;padding:0;margin:.5rem 0 1rem;font-style:italic;font-size:1.15rem}
-.wave{display:flex;align-items:center;gap:3px;height:56px;margin:.75rem 0}
-.wave i{flex:1;background:var(--primary);border-radius:3px;height:var(--h);transform-origin:center;animation:br 1.3s ease-in-out infinite alternate;animation-delay:var(--d)}
-@keyframes br{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
-.page .row{display:flex;gap:1rem;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.qr{display:flex;gap:.75rem;align-items:center;text-decoration:none;color:var(--text)}.qr img{width:84px;height:84px;border-radius:8px;background:#fff;padding:4px;border:1px solid var(--border)}
-.proof{display:grid;gap:1rem;margin:3rem 0 1.5rem}@media(min-width:700px){.proof{grid-template-columns:repeat(3,1fr)}}
-.step{border-top:2px solid var(--text);padding-top:.75rem}.step b{font-family:Fraunces,Georgia,serif;font-size:1.3rem;display:block;margin-bottom:.25rem}
-.chips{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0 1.5rem;padding:0;list-style:none}.chips li{border:1px solid var(--border);border-radius:999px;padding:.25rem .8rem;font-size:.9rem;background:var(--surface)}
-details.pc{margin-top:2rem;border-top:1px solid var(--border);padding-top:1rem}details.pc summary{cursor:pointer;color:var(--muted);font-size:.9rem;min-height:44px;display:flex;align-items:center}
-details.pc form{max-width:24rem}details.pc .btn{width:100%;margin-top:.75rem}
-@media (prefers-reduced-motion:reduce){.wave i,.big em::after{animation:none}}`;
-
+// The public landing page lives in lib/landing.js. It also carries the family passcode form, so a wrong
+// passcode (or too many tries) re-renders it with the form open and an error.
 function loginPage(err) {
-  const chs = demoChapters();
-  const story = chs.find((c) => c.id === 'bruhwudcm5') || chs.find((c) => c.mode !== 'recipe') || { id: 'bruhwudcm5', title: 'Demo chapter' };
-  const bars = Array.from({ length: 36 }, (_, i) => `<i style="--h:${Math.round(18 + 38 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * .45)))}px;--d:-${(i * 0.09).toFixed(2)}s"></i>`).join('');
-  return page('Skald · a family storybook that wakes on a QR scan', `<a class="brand" href="/"><img src="/logo-192.png" alt="Skald logo">Skald</a>
-<section class="hero"><div>
-<p class="kick">An agent on a Fly.io Sprite</p>
-<h1 class="big">Grandma talks.<br>Skald writes the <em>storybook</em>.</h1>
-<p class="lede">I built Skald to interview a grandparent by voice. It remembers what she said last week, asks about the gaps, and files each story as a chapter with a QR code that wakes the sleeping Sprite to play her own recording.</p>
-<div class="ctas"><a class="btn" href="/try">Try it live: interview Grandma Ada</a><a class="btn alt" href="/demo">How it works</a></div>
-<p class="tiny muted">No login. The sandbox is your own throwaway, rate-limited copy of Grandma Ada.</p>
-</div>
-<article class="page" aria-label="Demo chapter preview">
-<p class="ch">${esc(story.personName || 'Grandma Ada')} · Chapter${story.number ? ' ' + esc(String(story.number).padStart(2, '0')) : ''}</p>
-<h2>${esc(story.title)}</h2>
-${story.pullQuote ? `<blockquote>“${esc(story.pullQuote)}”</blockquote>` : ''}
-<div class="wave" aria-hidden="true">${bars}</div>
-<div class="row"><a class="btn" href="/s/bruhwudcm5">▶ Hear the demo chapter</a>
-<a class="qr" href="/s/${esc(story.id)}/tag"><img src="/s/${esc(story.id)}/qr.png" alt="QR code for this chapter" width="84" height="84" loading="lazy"><span class="tiny">Print the QR card.<br>A scan wakes the Sprite.</span></a></div>
-<p class="tiny muted">Demo chapters use a clearly labelled synthetic voice.</p>
-</article></section>
-<section class="proof" aria-label="How Skald works">
-<div class="step"><b>1 · She talks</b>Hold to talk. Deepgram turns her voice into text and speaks Skald's next question back.</div>
-<div class="step"><b>2 · Skald remembers</b>Pinecone keeps last week's stories, so the next question chases what is missing.</div>
-<div class="step"><b>3 · A chapter is filed</b>The chapter gets a QR card, and Box gets the family folders.</div>
-</section>
-<p class="kick">Fly Sprites connectors it uses</p>
-<ul class="chips"><li>Deepgram · voice</li><li>Ollama · the writer, with a model on the Sprite as fallback</li><li>Pinecone · memory</li><li>Box · folders only</li></ul>
-<p class="tiny muted">More demos: ${chs.map((c) => `<a href="/s/${esc(c.id)}">${esc(c.mode === 'recipe' ? 'Recipe: ' : 'Chapter: ')}${esc(c.title)}</a>`).join(' · ')}</p>
-<details class="pc"${err ? ' open' : ''}><summary>Family passcode (real families only)</summary>
-<form method="post" action="/login"><label for="pc">Family passcode</label><input type="text" name="username" value="family" autocomplete="username" hidden><input id="pc" name="passcode" type="password" autocomplete="current-password" required>
-${err ? `<p role="alert" style="color:var(--danger)">That passcode did not match.</p>` : ''}<button class="btn" type="submit">Open the storybook</button></form></details>`, `<style>${LAND_CSS}</style>`).replace('<main>', '<main class="land">');
+  const chapter = store.chapters.get(DEMO_ID);
+  const seedStory = chapter ? null : require('./scripts/seed-data').seedPerson().stories[0];
+  return landingPage({ err, site: SITE(), chapter, seedStory });
 }
 
 
