@@ -114,3 +114,20 @@ test('family passcode protects / and the API but not /s/ links', async (t) => {
   if (ch) assert.strictEqual((await fetch(base + `/s/${ch.id}`)).status, 200);
   assert.strictEqual((await fetch(base + '/logo.png')).status, 200);
 });
+
+test('Box connector refuses uploads (403): chapter is still written to Box as a folder index', async () => {
+  const m = mocks();
+  m.deps.box.upload = async () => { throw Object.assign(new Error('box: HTTP 403 endpoint is not supported'), { connector: 'box', status: 403 }); };
+  const { syncToBox } = require('../lib/chapters');
+  const id = 'abcdefghij';
+  const dir = store.p('chapters', id);
+  store.ensureDir(dir);
+  for (const f of ['chapter.md', 'chapter.html', 'qr.png']) fs.writeFileSync(`${dir}/${f}`, 'x');
+  const ch = { id, mode: 'story', personName: 'Grandma Ada', number: 3, title: 'The boat', pullQuote: 'A storm broke it', listenUrl: 'https://skald-x.sprites.app/s/' + id, clips: [], };
+  const r = await syncToBox(m.deps.box, ch);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.mode, 'folders');
+  const idx = m.calls.box.find((c) => c[0] === 'index');
+  assert.ok(idx[2].some((n) => n.includes('skald-x.sprites.app') && n.includes(id)));
+  assert.ok(idx[2].some((n) => n.startsWith('Quote - ')));
+});

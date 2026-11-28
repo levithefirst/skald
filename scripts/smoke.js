@@ -12,18 +12,31 @@ const checks = {
     return `TTS ${mp3.length} bytes, STT heard "${text}"`;
   },
   async ollama() {
-    const out = await clients.ollama().chat([{ role: 'user', content: 'Reply with the single word OK.' }], { maxTokens: 50 });
-    return `${clients.MODEL} said "${out.slice(0, 40)}"`;
+    try {
+      const out = await clients.ollama().chat([{ role: 'user', content: 'Reply with the single word OK.' }], { maxTokens: 50 });
+      return `${clients.MODEL} said "${out.slice(0, 40)}"`;
+    } catch (e) {
+      if (e.status === 402) return `FALLBACK: Ollama Cloud needs paid credits (HTTP 402); Skald uses its built-in interviewer, quoting only her own words`;
+      throw e;
+    }
   },
   async pinecone() {
     const pc = clients.pinecone();
-    const [v] = await pc.embed(['smoke test'], 'query');
-    const m = await pc.query('smoke', v, { topK: 1 });
-    return `embedding dim ${v.length}, query on index "${pc.index}" ok (${m.length} match)`;
+    const [v] = await pc.embed(['akara at Itoku market'], 'passage');
+    await pc.upsert('smoke', [{ id: 'smoke-1', values: v, metadata: { text: 'akara at Itoku market' } }]);
+    let m = [];
+    for (let i = 0; i < 6 && !m.length; i++) { await new Promise((r) => setTimeout(r, 1500)); m = await pc.query('smoke', v, { topK: 1 }); }
+    await pc.deleteNamespace('smoke');
+    return `embed dim ${v.length}, upsert + query on index "${pc.index}" ok (${m.length} match, score ${m[0]?.score?.toFixed(2)}), namespace cleaned up`;
   },
   async box() {
-    const id = await clients.box().ensureFolder('Skald – Family Storybook');
-    return `folder id ${id}`;
+    const bx = clients.box();
+    const id = await bx.ensureFolder('Skald – Family Storybook');
+    const sub = await bx.ensureFolder('Smoke test', id);
+    let mode = 'files';
+    try { await bx.upload(sub, 'smoke.txt', Buffer.from('smoke'), 'text/plain'); }
+    catch (e) { if (e.status !== 403) throw e; mode = 'folders only (connector blocks file uploads)'; await bx.writeIndex(sub, ['Smoke ok']); }
+    return `folder ${id}, wrote ${mode}`;
   },
 };
 

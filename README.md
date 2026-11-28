@@ -66,7 +66,7 @@ You need a Fly.io account with Sprites, plus accounts with Deepgram, Ollama Clou
    sprite console -s skald-storybook   # then, inside the Sprite:
    git clone <your fork of this repo> skald && cd skald
    ```
-2. **Add the four connectors** in the Fly dashboard (Sprites → Connectors): Deepgram, Ollama Cloud, Pinecone and Box. Paste each key there (Box uses OAuth). Set each access policy to the name prefix **`skald`**. In Pinecone, create a serverless index named `skald` with dimension 1024 and the cosine metric.
+2. **Add the four connectors** in the Fly dashboard (Sprites → Connectors): Deepgram, Ollama Cloud, Pinecone and Box. Paste each key there (Box uses OAuth). Set each access policy to the name prefix **`skald`**. In Pinecone, create a classic dense serverless index named `skald-mem` with dimension 1024 and the cosine metric (not the new document-schema type, which the connector blocks). Box via the connector is folders-only and Ollama Cloud needs credits; see `docs/connectors.md` for what each connector really does.
 3. **Check the connectors** from inside the Sprite:
    ```bash
    npm i && npm run smoke     # prints OK / FAIL per connector, never a secret

@@ -40,7 +40,7 @@ test('pinecone client: hosted embed, upsert and query in a namespace', async () 
   const m = await pc.query('adeyemi', [1], { topK: 3, filter: { person: { $eq: 'grandma-ada' } } });
   assert.strictEqual(m[0].metadata.text, 'boat');
   assert.strictEqual(JSON.parse(r.calls[0].opts.body).model, 'multilingual-e5-large');
-  assert.strictEqual(r.calls[1].path, '/indexes/skald/vectors/upsert');
+  assert.strictEqual(r.calls[1].path, '/indexes/skald-mem/vectors/upsert');
   assert.strictEqual(JSON.parse(r.calls[2].opts.body).namespace, 'adeyemi');
 });
 
@@ -77,4 +77,21 @@ test('gateway discovers base URLs from /v1/gateway/list and never sends auth hea
   await gateway.call('deepgram', '/v1/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' } }, fake);
   assert.ok(seen.every((s) => !Object.keys(s.headers).some((h) => /authorization|api-key/i.test(h))));
   gateway.reset();
+});
+
+test('pinecone client uses the classic dense index skald-mem, not the document-schema index', () => {
+  assert.strictEqual(clients.pinecone(async () => res({})).index, 'skald-mem');
+});
+
+test('box client: upload 403 from the connector surfaces status 403; writeIndex makes folders', async () => {
+  const r = recorder((c, p, o) => {
+    if (p.includes('files/content')) { const e = new Error('box: HTTP 403 endpoint is not supported by the Box connector'); e.status = 403; throw e; }
+    return res({ id: 'sub' + r.calls.length }, 201);
+  });
+  const bx = clients.box(r.call);
+  await assert.rejects(bx.upload('1', 'a.md', Buffer.from('x')), (e) => e.status === 403);
+  await bx.writeIndex('9', ['Listen at x - chapter code abc', 'Quote - hi']);
+  const folderCalls = r.calls.filter((c) => c.path === '/2.0/folders');
+  assert.strictEqual(folderCalls.length, 2);
+  assert.strictEqual(JSON.parse(folderCalls[0].opts.body).parent.id, '9');
 });

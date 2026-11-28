@@ -29,6 +29,7 @@ function mocks(over = {}) {
   const bx = {
     async ensurePath(parts) { calls.box.push(['path', parts]); folders.push(parts); return 'f123'; },
     async upload(folderId, name, buf) { calls.box.push(['upload', folderId, name, buf.length]); return { id: 'file-' + name.length }; },
+    async writeIndex(folderId, names) { calls.box.push(['index', folderId, names]); },
     fileUrl: (id) => `https://app.box.com/file/${id}`, folderUrl: (id) => `https://app.box.com/folder/${id}`,
   };
   return { calls, deps: { deepgram: dg, ollama: llm, pinecone: pc, box: bx }, res };
