@@ -101,9 +101,18 @@ test('family passcode protects / and the API but not /s/ links', async (t) => {
   const m = mocks();
   const { server, base } = await boot(m, { SKALD_PASSCODE: 'jollof' });
   t.after(() => { server.close(); delete process.env.SKALD_PASSCODE; });
-  assert.strictEqual((await fetch(base + '/')).status, 401);
+  const gate = await fetch(base + '/');
+  assert.strictEqual(gate.status, 200, 'root is a friendly gate page, not an error');
+  const gateHtml = await gate.text();
+  assert.match(gateHtml, /Try the demo chapter/);
+  assert.match(gateHtml, /href="\/s\/bruhwudcm5"/);
+  assert.match(gateHtml, /og:title/);
   assert.strictEqual((await fetch(base + '/api/people')).status, 401);
   assert.strictEqual((await fetch(base + '/family')).status, 401);
+  assert.strictEqual((await fetch(base + '/no-such-page')).status, 404, 'unknown paths are 404, not a login wall');
+  assert.strictEqual((await fetch(base + '/s/not-a-real-chapter-id')).status, 404);
+  assert.strictEqual((await fetch(base + '/favicon.ico')).status, 200);
+  assert.strictEqual((await fetch(base + '/', { method: 'HEAD' })).status, 200);
   const bad = await fetch(base + '/login', { method: 'POST', body: 'passcode=nope', headers: { 'content-type': 'application/x-www-form-urlencoded' }, redirect: 'manual' });
   assert.strictEqual(bad.status, 401);
   const ok = await fetch(base + '/login', { method: 'POST', body: 'passcode=jollof', headers: { 'content-type': 'application/x-www-form-urlencoded' }, redirect: 'manual' });
@@ -111,7 +120,13 @@ test('family passcode protects / and the API but not /s/ links', async (t) => {
   const cookie = ok.headers.get('set-cookie').split(';')[0];
   assert.strictEqual((await fetch(base + '/api/people', { headers: { cookie } })).status, 200);
   const ch = store.chapters.list()[0];
-  if (ch) assert.strictEqual((await fetch(base + `/s/${ch.id}`)).status, 200);
+  if (ch) {
+    assert.strictEqual((await fetch(base + `/s/${ch.id}`)).status, 200);
+    assert.strictEqual((await fetch(base + `/s/${ch.id}`, { method: 'HEAD' })).status, 200, 'HEAD matches GET');
+    const html = await (await fetch(base + `/s/${ch.id}`)).text();
+    assert.match(html, new RegExp(`class="brand" href="/s/${ch.id}"`), 'brand link stays on the public chapter');
+    assert.match(html, /<noscript><audio controls/);
+  }
   assert.strictEqual((await fetch(base + '/logo.png')).status, 200);
 });
 

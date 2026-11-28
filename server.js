@@ -63,8 +63,7 @@ let FIRST_HIT_MS = null;
 function wakeNote() {
   const up = process.uptime();
   if (FIRST_HIT_MS != null && up < 120) return `Cold start: Skald's server was up in ${FIRST_HIT_MS} ms after the Sprite woke (VM resume time not included).`;
-  const m = Math.round(up / 60);
-  return `Skald's Sprite was already awake (up ${m < 60 ? m + ' min' : Math.round(m / 60) + ' h'}).`;
+  return '';
 }
 
 const PAGE_CSS = `:root{--bg:#FBF6EE;--surface:#FFFFFF;--text:#2B1E16;--muted:#6B5B4E;--primary:#A84B24;--on-primary:#FFFFFF;--accent:#46624A;--danger:#A3262A;--border:#E3D5C1}
@@ -79,9 +78,13 @@ blockquote{margin:1rem 0;padding:.25rem 1rem;border-left:4px solid var(--primary
 .brand{display:flex;align-items:center;gap:.6rem;font-family:Fraunces,Georgia,serif;font-weight:600;font-size:1.25rem;color:var(--text);text-decoration:none}.brand img{width:40px;height:40px;border-radius:8px}
 .tiny{font-size:.85rem}.badge{display:inline-block;border:1px solid var(--border);border-radius:999px;padding:0 .6rem;font-size:.85rem;color:var(--muted)}
 input{width:100%;min-height:56px;font:inherit;padding:.6rem 1rem;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+a.brand{min-height:48px}.foot a{display:inline-block;padding:.75rem .3rem}
 ul.list{list-style:none;padding:0}ul.list li{display:flex;gap:.75rem;align-items:center;justify-content:space-between;border-top:1px solid var(--border);padding:.8rem 0}`;
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">`;
-const page = (title, body, head = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/logo-192.png">${FONTS}<style>${PAGE_CSS}</style>${head}</head><body><main>${body}</main></body></html>`;
+const SITE = () => (process.env.SKALD_PUBLIC_URL || '').replace(/\/$/, '');
+const metaTags = (title, desc) => `<meta name="description" content="${esc(desc)}"><meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:image" content="${SITE()}/logo.png"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${SITE()}/logo.png">`;
+const DESC = 'Skald interviews a grandparent by voice, remembers last week, asks about the gaps, and files each story as a chapter with a QR that wakes a sleeping Fly Sprite to play her own recording.';
+const page = (title, body, head = '', desc = DESC) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>${metaTags(title, desc)}<link rel="icon" href="/logo-192.png">${FONTS}<style>${PAGE_CSS}</style>${head}</head><body><main>${body}</main></body></html>`;
 
 function listenPage(ch) {
   const clips = ch.clips.map((c, i) => `/s/${ch.id}/clip/${i}`);
@@ -90,18 +93,18 @@ function listenPage(ch) {
     : mdToHtml(ch.body);
   const demo = ch.clips.some((c) => c.demo);
   return page(`${ch.title} · Skald`, `
-<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a>
+<a class="brand" href="/s/${ch.id}"><img src="/logo-192.png" alt="Skald logo">Skald</a>
 <p class="muted" style="margin:.75rem 0 0">${ch.mode === 'recipe' ? 'Recipe card' : `Chapter ${ch.number}`} · ${esc(ch.personName)} · ${esc(ch.date)}</p>
 <h1>${esc(ch.title)}</h1>
 <div class="card">
 ${clips.length ? `<button class="btn" id="play" type="button" aria-label="Play ${esc(ch.personName)} telling this story">▶ Hear ${esc(ch.personName)} tell it</button>
-<audio id="a" preload="auto" src="${clips[0]}"></audio>
+<audio id="a" preload="auto" src="${clips[0]}"></audio><noscript><audio controls src="${clips[0]}"></audio></noscript>
 <p class="tiny muted" id="np" aria-live="polite">${clips.length} clip${clips.length > 1 ? 's' : ''} in ${esc(ch.personName.split(' ')[0])}'s own recorded voice.${demo ? ' <span class="badge">demo voice</span>' : ''}</p>` : '<p class="muted">No recording for this one yet.</p>'}
 </div>
 ${ch.pullQuote ? `<blockquote>“${esc(ch.pullQuote)}”</blockquote>` : ''}
 <article>${body}</article>
-<p class="tiny muted" id="wake">${esc(wakeNote())}</p>
-<p class="tiny"><a href="/s/${ch.id}/tag">Print heirloom tag</a> · <a href="/s/${ch.id}/page">Printable page</a></p>
+${wakeNote() ? `<p class="tiny muted" id="wake">${esc(wakeNote())}</p>` : ''}
+<p class="foot"><a href="/s/${ch.id}/tag">Print heirloom tag</a> · <a href="/s/${ch.id}/page">Printable page</a> · <a href="/try">Try Skald yourself</a></p>
 <script>(()=>{const c=${JSON.stringify(clips)};let i=0;const a=document.getElementById('a'),b=document.getElementById('play'),np=document.getElementById('np');if(!a)return;
 b.onclick=()=>{if(a.paused){a.play();b.textContent='❚❚ Pause';}else{a.pause();b.textContent='▶ Keep listening';}};
 a.onended=()=>{if(++i<c.length){a.src=c[i];a.play();np.textContent='Clip '+(i+1)+' of '+c.length;}else{i=0;a.src=c[0];b.textContent='▶ Hear it again';}};})();</script>`);
@@ -115,10 +118,14 @@ function tagPage(ch, qrUrl) {
 }
 
 function loginPage(err) {
-  return page('Skald · Family passcode', `<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a><h1>Family passcode</h1>
-<form method="post" action="/login" class="card"><label for="pc">Enter the family passcode</label><input id="pc" name="passcode" type="password" autocomplete="current-password" required autofocus>
-${err ? `<p role="alert" style="color:var(--danger)">That passcode did not match.</p>` : ''}<p><button class="btn" type="submit">Open the storybook</button></p></form>
-<p class="card"><strong>Just looking?</strong> <a href="/try">Try the public sandbox</a>: your own throwaway copy of Grandma Ada, rate-limited, never touching the real storybook. Or hear a finished chapter: <a href="/s/bruhwudcm5">Selling akara at Itoku market</a>.</p>`);
+  return page('Skald · a family storybook that wakes on a QR scan', `<a class="brand" href="/"><img src="/logo-192.png" alt="Skald logo">Skald</a>
+<h1>Hand grandma the phone.</h1>
+<p>Skald is a voice agent that lives on a Fly.io Sprite. It interviews a grandparent, remembers what she said last week, asks about the gaps, and files each story as a chapter with a QR code that wakes the sleeping Sprite to play her own recording.</p>
+<p><a class="btn" href="/s/bruhwudcm5">Try the demo chapter</a> <a class="btn" href="/try" style="background:var(--accent)">Try the live sandbox</a></p>
+<p class="tiny muted">The demo chapter is public and plays a clearly labelled synthetic voice. The sandbox is your own throwaway copy of Grandma Ada, rate-limited, never touching a real family's storybook.</p>
+<h2>Family passcode</h2>
+<form method="post" action="/login" class="card"><label for="pc">Real families only: enter the family passcode</label><input type="text" name="username" value="family" autocomplete="username" hidden><input id="pc" name="passcode" type="password" autocomplete="current-password" required>
+${err ? `<p role="alert" style="color:var(--danger)">That passcode did not match.</p>` : ''}<p><button class="btn" type="submit">Open the storybook</button></p></form>`);
 }
 
 function familyPage() {
@@ -154,7 +161,10 @@ function createServer(skald = createSkald()) {
         }
         if (m[2] === 'qr.png') return sendFile(req, res, store.p('chapters', ch.id, 'qr.png'));
         if (m[2] === 'tag') return send(res, 200, tagPage(ch, `/s/${ch.id}/qr.png`), 'text/html; charset=utf-8');
-        if (m[2] === 'page') return sendFile(req, res, store.p('chapters', ch.id, 'chapter.html'), 'no-store');
+        if (m[2] === 'page') {
+          const qr = fs.readFileSync(store.p('chapters', ch.id, 'qr.png'));
+          return send(res, 200, require('./lib/chapters').toHtml(ch, 'data:image/png;base64,' + qr.toString('base64')), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+        }
       }
 
       // ----- passcode -----
@@ -172,6 +182,9 @@ function createServer(skald = createSkald()) {
         rec.push(Date.now()); loginFails.set(ip, rec);
         return send(res, 401, loginPage(true), 'text/html; charset=utf-8');
       }
+
+      if (p === '/favicon.ico' && (req.method === 'GET' || req.method === 'HEAD')) return sendFile(req, res, path.join(PUBLIC, 'logo-192.png'), 'public, max-age=86400');
+      if (p === '/robots.txt') return send(res, 200, 'User-agent: *\nAllow: /s/\nDisallow: /api/\n', 'text/plain');
 
       // ----- static assets (no secrets in public/) -----
       if (req.method === 'GET' && p !== '/' && !p.startsWith('/api/') && p !== '/family') {
@@ -204,7 +217,9 @@ function createServer(skald = createSkald()) {
       }
       if (!authed(req) && !guest) {
         if (p.startsWith('/api/')) return json(res, { error: 'Family passcode needed', login: true }, 401);
-        return send(res, 401, loginPage(false), 'text/html; charset=utf-8');
+        if (p === '/') return send(res, 200, loginPage(false), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+        if (p === '/family') return send(res, 401, loginPage(false), 'text/html; charset=utf-8');
+        return send(res, 404, page('Not found · Skald', `<a class="brand" href="/"><img src="/logo-192.png" alt="Skald logo">Skald</a><h1>That page is not here.</h1><p>Check the link. You can <a href="/s/bruhwudcm5">hear the demo chapter</a> or <a href="/try">try the sandbox</a>.</p>`), 'text/html; charset=utf-8');
       }
 
       if (p === '/' && req.method === 'GET') return sendFile(req, res, path.join(PUBLIC, 'index.html'), 'no-store');
