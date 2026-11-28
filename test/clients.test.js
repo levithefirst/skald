@@ -95,3 +95,22 @@ test('box client: upload 403 from the connector surfaces status 403; writeIndex 
   assert.strictEqual(folderCalls.length, 2);
   assert.strictEqual(JSON.parse(folderCalls[0].opts.body).parent.id, '9');
 });
+
+test('ollama client: cloud 402 falls back to the model on the Sprite, then stops hammering the paywall', async () => {
+  let cloud = 0;
+  const call = async () => { cloud++; const e = new Error('ollama: HTTP 402'); e.status = 402; throw e; };
+  const urls = [];
+  const fetchImpl = async (u, o) => { urls.push([u, JSON.parse(o.body).model]); return res({ message: { content: ' hi from the sprite ' } }); };
+  const llm = clients.ollama(call, { fetchImpl, localUrl: 'http://127.0.0.1:11434' });
+  assert.strictEqual(await llm.chat([{ role: 'user', content: 'x' }]), 'hi from the sprite');
+  assert.strictEqual(llm.backend, 'local');
+  await llm.chat([{ role: 'user', content: 'y' }]);
+  assert.strictEqual(cloud, 1, 'cloud is skipped for a while after a 402');
+  assert.strictEqual(urls[0][0], 'http://127.0.0.1:11434/api/chat');
+});
+
+test('ollama client: both cloud and local down rethrows the cloud error', async () => {
+  const call = async () => { const e = new Error('ollama: HTTP 402'); e.status = 402; throw e; };
+  const llm = clients.ollama(call, { fetchImpl: async () => { throw new Error('ECONNREFUSED'); } });
+  await assert.rejects(llm.chat([{ role: 'user', content: 'x' }]), /402/);
+});

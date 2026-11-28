@@ -12,11 +12,12 @@ const checks = {
     return `TTS ${mp3.length} bytes, STT heard "${text}"`;
   },
   async ollama() {
+    const llm = clients.ollama();
     try {
-      const out = await clients.ollama().chat([{ role: 'user', content: 'Reply with the single word OK.' }], { maxTokens: 50 });
-      return `${clients.MODEL} said "${out.slice(0, 40)}"`;
+      const out = await llm.chat([{ role: 'user', content: 'Reply with the single word OK.' }], { maxTokens: 50 });
+      return `${llm.backend === 'local' ? 'FALLBACK: Ollama Cloud needs credits (402), so the model running on this Sprite answered: ' : 'Ollama Cloud: '}${llm.model} said "${out.slice(0, 40)}"`;
     } catch (e) {
-      if (e.status === 402) return `FALLBACK: Ollama Cloud needs paid credits (HTTP 402); Skald uses its built-in interviewer, quoting only her own words`;
+      if (e.status === 402) return 'FALLBACK: Ollama Cloud needs paid credits (HTTP 402) and no local model is running; Skald uses its built-in interviewer, quoting only her own words';
       throw e;
     }
   },

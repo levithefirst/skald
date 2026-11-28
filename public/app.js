@@ -281,7 +281,7 @@
     var p = document.createElement('p'); p.className = 'eyebrow'; p.textContent = ch.mode === 'recipe' ? 'Recipe card saved' : 'Chapter ' + ch.number + ' saved'; r.appendChild(p);
     var h = document.createElement('h3'); h.textContent = ch.title; r.appendChild(h);
     var s = document.createElement('p');
-    if (ch.box && ch.box.ok) { s.className = 'ok'; s.innerHTML = 'Saved to Box ✓ '; var a = document.createElement('a'); a.href = ch.box.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open in Box'; s.appendChild(a); }
+    if (ch.box && ch.box.ok) { s.className = 'ok'; s.innerHTML = (ch.box.mode === 'folders' ? 'Filed in Box ✓ ' : 'Saved to Box ✓ '); var a = document.createElement('a'); a.href = ch.box.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open in Box'; s.appendChild(a); }
     else { s.className = 'warn'; s.textContent = 'Saved on the Sprite. Box is not connected yet. '; var b = document.createElement('button'); b.className = 'linkish'; b.type = 'button'; b.textContent = 'Retry Box'; b.onclick = async function () { try { var j = await postJSON('/api/chapters/' + ch.id + '/sync'); warn(j.warnings); renderResult(j.chapter); } catch (e) { toast(e.message, true); } }; s.appendChild(b); }
     r.appendChild(s);
     var links = document.createElement('div'); links.className = 'links';
