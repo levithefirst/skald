@@ -123,11 +123,12 @@ test('Box connector refuses uploads (403): chapter is still written to Box as a 
   const dir = store.p('chapters', id);
   store.ensureDir(dir);
   for (const f of ['chapter.md', 'chapter.html', 'qr.png']) fs.writeFileSync(`${dir}/${f}`, 'x');
-  const ch = { id, mode: 'story', personName: 'Grandma Ada', number: 3, title: 'The boat', pullQuote: 'A storm broke it', listenUrl: 'https://skald-x.sprites.app/s/' + id, clips: [], };
+  const ch = { id, mode: 'story', personName: 'Grandma Ada', number: 3, title: 'The boat', pullQuote: 'When I was nine my mother woke me before the cock crowed and said Ada today you sell it', listenUrl: 'https://skald-x.sprites.app/s/' + id, clips: [], };
   const r = await syncToBox(m.deps.box, ch);
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.mode, 'folders');
   const idx = m.calls.box.find((c) => c[0] === 'index');
   assert.ok(idx[2].some((n) => n.includes('skald-x.sprites.app') && n.includes(id)));
   assert.ok(idx[2].some((n) => n.startsWith('Quote - ')));
+  assert.ok(idx[2].every((n) => n === n.trim()), 'Box rejects names with trailing whitespace');
 });
