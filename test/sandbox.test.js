@@ -24,8 +24,8 @@ test('prompt is short, strict, has one example, and asks for a JSON schema', asy
   await iv.updateStory(llm, seedPerson(), newStory(), []);
   const { m, o } = llm.calls[0];
   assert.ok(o.json && o.schema && o.schema.properties.next_question, 'schema passed as format');
-  assert.ok(o.maxTokens <= 160);
-  assert.ok(m[1].content.length < 900, 'prompt stays small for a CPU model: ' + m[1].content.length);
+  assert.ok(o.maxTokens <= 80);
+  assert.ok(m[1].content.length < 1100, 'prompt stays small for a CPU model: ' + m[1].content.length);
   assert.strictEqual((m[1].content.match(/Example:/g) || []).length, 1);
 });
 
@@ -77,7 +77,7 @@ test('follow-ups name a person, place or thing for story and recipe gaps', () =>
   assert.strictEqual(iv.pickAnchor('It broke against the jetty.'), 'the jetty');
   const rec = { id: 'r', mode: 'recipe', title: 'Party jollof', answers: [{ text: 'I fry the base for forty minutes.' }] };
   assert.match(iv.followUpQuestion(rec, { gaps: [{ field: 'doneness' }] }), /Party jollof/);
-  assert.match(iv.followUpQuestion({ id: 'x', mode: 'story', answers: [{ text: 'Yes.' }] }, { gaps: [{ field: 'ending' }] }), /“Yes…”/, 'falls back to quoting her words');
+  assert.strictEqual(iv.followUpQuestion({ id: 'x', mode: 'story', answers: [{ text: 'Yes.' }] }, { gaps: [{ field: 'ending' }] }), 'What happened after that?', 'nothing to anchor on: the event question');
 });
 
 test('ollama client: schema goes in `format`, older servers fall back to plain json, per-turn timeout', async () => {

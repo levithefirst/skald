@@ -8,6 +8,7 @@ const { createSkald } = require('./lib/skald');
 const { esc, mdToHtml, softAsk } = require('./lib/chapters');
 const gateway = require('./lib/gateway');
 const guests = require('./lib/guest');
+const timing = require('./lib/timing');
 
 const PORT = Number(process.env.PORT || 8080);
 const PUBLIC = path.join(__dirname, 'public');
@@ -234,6 +235,10 @@ ${mapRows ? `<div class="card"><h3>What Skald understood (its story map)</h3><ta
 function createServer(skald = createSkald()) {
   return http.createServer(async (req, res) => {
     if (FIRST_HIT_MS == null) FIRST_HIT_MS = Math.round(process.uptime() * 1000);
+    if (timing.on() && req.url.startsWith('/api/') && req.method === 'POST') {
+      const t0 = timing.now();
+      res.on('finish', () => timing.log('http', `${req.method} ${req.url.replace(/\/(people|stories)\/[a-z0-9-]+/g, '/$1/…')} ${Math.round(timing.now() - t0)}ms (until the last byte was sent)`));
+    }
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
     try {
@@ -316,6 +321,7 @@ function createServer(skald = createSkald()) {
           if (r.error) return send(res, r.status, page('Sandbox full', `<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a><h1>${esc(r.error)}</h1><p>The listen page for the demo chapter is always open: <a href="/s/bruhwudcm5">Selling akara at Itoku market</a>.</p>`), 'text/html; charset=utf-8');
           g = r.person;
         }
+        skald.warm(); // a visitor is about to talk: have the Sprite model loaded (throttled to once a minute)
         const cookie = `skaldg=${guests.cookieValue(g.id)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
         // Lightweight wake page first (no Pinecone wait). Browser then loads the interview at /.
         const wake = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=/"><title>Getting your sandbox ready · Skald</title><style>body{margin:0;background:#FBF6EE;color:#2B1E16;font:18px/1.5 system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:1.5rem;text-align:center}p{max-width:24rem}</style></head><body><p>Getting your sandbox ready… Skald is waking the Sprite and setting up your throwaway copy of Grandma Ada.</p><script>location.replace('/')</script></body></html>`;
@@ -386,11 +392,14 @@ function createServer(skald = createSkald()) {
 
 if (require.main === module) {
   store.ensureDir(store.DATA);
-  const srv = createServer();
+  const app = createSkald();
+  const srv = createServer(app);
   // The Sprites edge proxy reuses upstream connections; Node's 5 s default closes them first and the proxy stalls ~11 s on the race.
   srv.keepAliveTimeout = 65000; srv.headersTimeout = 66000;
   srv.listen(PORT, '0.0.0.0', () => {
     console.log(`Skald listening on :${PORT} (boot ${BOOT_MS} ms)${process.env.DEMO_MODE === '1' ? ' · DEMO_MODE' : ''}${passcode() ? '' : ' · no SKALD_PASSCODE set, / is open'}`);
+    // Load the Sprite model now (same num_ctx and keep_alive the interview uses) so the first visitor does not pay for it.
+    if (!/^(0|off|false|no)$/i.test(process.env.SKALD_LOCAL_WARM || '')) app.warm({ force: true });
   });
 }
 
