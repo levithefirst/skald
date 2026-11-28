@@ -123,7 +123,7 @@ test('Box connector refuses uploads (403): chapter is still written to Box as a 
   const dir = store.p('chapters', id);
   store.ensureDir(dir);
   for (const f of ['chapter.md', 'chapter.html', 'qr.png']) fs.writeFileSync(`${dir}/${f}`, 'x');
-  const ch = { id, mode: 'story', personName: 'Grandma Ada', number: 3, title: 'The boat', pullQuote: 'When I was nine my mother woke me before the cock crowed and said Ada today you sell it', listenUrl: 'https://skald-x.sprites.app/s/' + id, clips: [], };
+  const ch = { id, mode: 'story', personName: 'Grandma Ada', number: 3, title: 'The boat', body: 'My father kept a boat at Apapa. A storm broke it, and Uncle Tunde sold the wood. '.repeat(8), pullQuote: 'When I was nine my mother woke me before the cock crowed and said Ada today you sell it', listenUrl: 'https://skald-x.sprites.app/s/' + id, clips: [], };
   const r = await syncToBox(m.deps.box, ch);
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.mode, 'folders');
@@ -131,6 +131,8 @@ test('Box connector refuses uploads (403): chapter is still written to Box as a 
   assert.ok(idx[2].some((n) => n.includes('skald-x.sprites.app') && n.includes(id)));
   assert.ok(idx[2].some((n) => n.startsWith('Quote - ')));
   assert.ok(idx[2].every((n) => n === n.trim()), 'Box rejects names with trailing whitespace');
+  assert.ok(idx[2].filter((n) => /^Text \d\d of \d+ - /.test(n)).length >= 2, 'chapter text is written as readable folder names');
+  assert.ok(idx[2].every((n) => n.length <= 255 && !/[\\/]/.test(n)));
 });
 
 test('login: constant-time check and 429 after 8 wrong passcodes', async (t) => {
@@ -140,4 +142,35 @@ test('login: constant-time check and 429 after 8 wrong passcodes', async (t) => 
   const login = (pw) => fetch(base + '/login', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': '203.0.113.7' }, body: 'passcode=' + pw });
   for (let i = 0; i < 8; i++) assert.strictEqual((await login('nope' + i)).status, 401);
   assert.strictEqual((await login('open-sesame')).status, 429, 'locked out even with the right code');
+});
+
+test('public sandbox: /try gives a guest their own copy; guests cannot reach the family app or other people', async (t) => {
+  const m = mocks();
+  const { server, base } = await boot(m, { SKALD_PASSCODE: 'open-sesame' });
+  const guests = require('../lib/guest');
+  guests.reset();
+  t.after(() => { server.close(); delete process.env.SKALD_PASSCODE; });
+  const r = await fetch(base + '/try', { redirect: 'manual', headers: { 'x-forwarded-for': '198.51.100.1' } });
+  assert.strictEqual(r.status, 303);
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  const gh = { cookie, 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.1' };
+  const cfg = await (await fetch(base + '/api/config', { headers: gh })).json();
+  assert.ok(cfg.guest && /^guest-/.test(cfg.demoPerson));
+  const people = (await (await fetch(base + '/api/people', { headers: gh })).json()).people;
+  assert.deepStrictEqual(people.map((p) => p.id), [cfg.demoPerson], 'guest sees only their own copy');
+  assert.strictEqual((await fetch(base + '/family', { headers: gh })).status, 401);
+  assert.strictEqual((await fetch(base + '/api/people/grandma-ada/open', { method: 'POST', headers: gh, body: '{}' })).status, 401, 'cannot open the real storyteller');
+  assert.strictEqual((await fetch(base + '/api/chapters', { headers: gh })).status, 401);
+  const open = await (await fetch(base + `/api/people/${cfg.demoPerson}/open`, { method: 'POST', headers: gh, body: '{"mode":"story"}' })).json();
+  assert.ok(open.question, 'guest can run the interview loop');
+  assert.strictEqual((await fetch(base + '/api/people', { headers: { cookie: 'skaldg=guest-aaaaaaaa.' + '0'.repeat(24) } })).status, 401, 'forged cookie rejected');
+});
+
+test('public sandbox: per-IP guest and turn caps return 429', async (t) => {
+  const guests = require('../lib/guest');
+  guests.reset();
+  for (let i = 0; i < guests.LIMITS.turnsPerIpHour; i++) assert.strictEqual(guests.spendTurn('203.0.113.50'), null);
+  assert.strictEqual(guests.spendTurn('203.0.113.50').status, 429);
+  assert.strictEqual(guests.spendTurn('203.0.113.51'), null, 'another IP is unaffected');
+  guests.reset();
 });

@@ -294,6 +294,7 @@
   (async function boot() {
     try {
       var cfg = await api('/api/config');
+      if (cfg.guest) $('sandbox').hidden = false;
       var saved = null; try { saved = localStorage.getItem('skald-person'); } catch (e) {}
       var want = cfg.demoPerson || saved;
       if (want) {

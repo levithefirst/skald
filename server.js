@@ -7,18 +7,15 @@ const store = require('./lib/store');
 const { createSkald } = require('./lib/skald');
 const { esc, mdToHtml } = require('./lib/chapters');
 const gateway = require('./lib/gateway');
+const guests = require('./lib/guest');
 
 const PORT = Number(process.env.PORT || 8080);
 const PUBLIC = path.join(__dirname, 'public');
 const BOOT_MS = Math.round(process.uptime() * 1000);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webm': 'audio/webm', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
-function secret() {
-  const f = store.p('.secret');
-  let s = fs.existsSync(f) && fs.readFileSync(f, 'utf8');
-  if (!s) { s = crypto.randomBytes(32).toString('hex'); store.ensureDir(store.DATA); fs.writeFileSync(f, s, { mode: 0o600 }); }
-  return s;
-}
+const secret = require('./lib/secretkey');
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 const loginFails = new Map(); // ip -> failed-login timestamps (8 per 10 minutes, then 429)
 const passcode = () => process.env.SKALD_PASSCODE || '';
 const token = () => crypto.createHmac('sha256', secret()).update(passcode()).digest('hex').slice(0, 32);
@@ -120,7 +117,8 @@ function tagPage(ch, qrUrl) {
 function loginPage(err) {
   return page('Skald · Family passcode', `<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a><h1>Family passcode</h1>
 <form method="post" action="/login" class="card"><label for="pc">Enter the family passcode</label><input id="pc" name="passcode" type="password" autocomplete="current-password" required autofocus>
-${err ? `<p role="alert" style="color:var(--danger)">That passcode did not match.</p>` : ''}<p><button class="btn" type="submit">Open the storybook</button></p></form>`);
+${err ? `<p role="alert" style="color:var(--danger)">That passcode did not match.</p>` : ''}<p><button class="btn" type="submit">Open the storybook</button></p></form>
+<p class="card"><strong>Just looking?</strong> <a href="/try">Try the public sandbox</a>: your own throwaway copy of Grandma Ada, rate-limited, never touching the real storybook. Or hear a finished chapter: <a href="/s/bruhwudcm5">Selling akara at Itoku market</a>.</p>`);
 }
 
 function familyPage() {
@@ -145,7 +143,7 @@ function createServer(skald = createSkald()) {
 
       // ----- public listen routes (QR targets) -----
       let m = /^\/s\/([a-z0-9]{10})(?:\/(clip\/(\d+)|qr\.png|tag|page))?$/.exec(p);
-      if (m && req.method === 'GET') {
+      if (m && (req.method === 'GET' || req.method === 'HEAD')) {
         const ch = store.chapters.get(m[1]);
         if (!ch) return send(res, 404, page('Not found', '<h1>That tag is not in the storybook.</h1><p><a href="/">Open Skald</a></p>'), 'text/html; charset=utf-8');
         if (!m[2]) return send(res, 200, listenPage(ch), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
@@ -162,7 +160,7 @@ function createServer(skald = createSkald()) {
       // ----- passcode -----
       if (p === '/login' && req.method === 'POST') {
         const body = new URLSearchParams((await readBody(req, 4096)).toString());
-        const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+        const ip = clientIp(req);
         const rec = (loginFails.get(ip) || []).filter((t) => Date.now() - t < 10 * 60 * 1000);
         if (rec.length >= 8) return send(res, 429, loginPage(true), 'text/html; charset=utf-8', { 'Retry-After': '600' });
         const given = Buffer.from(body.get('passcode') || '');
@@ -181,7 +179,30 @@ function createServer(skald = createSkald()) {
         if (f.startsWith(PUBLIC + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile()) return sendFile(req, res, f, 'public, max-age=3600');
       }
 
+      // ----- public sandbox: /try gives a visitor their own throwaway copy of Grandma Ada -----
+      if (p === '/try' && (req.method === 'GET' || req.method === 'HEAD')) {
+        if (req.method === 'HEAD') { res.writeHead(303, { Location: '/' }); return res.end(); }
+        let g = guests.fromCookie(req.headers.cookie);
+        if (!g) {
+          const r = await guests.createGuest(clientIp(req), skald.memoryFor());
+          if (r.error) return send(res, r.status, page('Sandbox full', `<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a><h1>${esc(r.error)}</h1><p>The listen page for the demo chapter is always open: <a href="/s/bruhwudcm5">Selling akara at Itoku market</a>.</p>`), 'text/html; charset=utf-8');
+          g = r.person;
+        }
+        res.writeHead(303, { Location: '/', 'Set-Cookie': `skaldg=${guests.cookieValue(g.id)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}` });
+        return res.end();
+      }
+      let guest = null;
       if (!authed(req)) {
+        guest = guests.fromCookie(req.headers.cookie);
+        const own = guest && new RegExp(`^/api/people/${guest.id}/(open|stories/[a-z0-9]+/(answer|chapter))$`).test(p);
+        const gm = guest && ((p === '/' && req.method === 'GET') || p === '/api/config' || (p === '/api/people' && req.method === 'GET') || (own && req.method === 'POST'));
+        if (!gm) guest = null;
+        else if (/\/(open|answer|chapter)$/.test(p)) {
+          const over = guests.spendTurn(clientIp(req));
+          if (over) return json(res, { error: over.error }, over.status);
+        }
+      }
+      if (!authed(req) && !guest) {
         if (p.startsWith('/api/')) return json(res, { error: 'Family passcode needed', login: true }, 401);
         return send(res, 401, loginPage(false), 'text/html; charset=utf-8');
       }
@@ -190,9 +211,9 @@ function createServer(skald = createSkald()) {
       if (p === '/family' && req.method === 'GET') return send(res, 200, familyPage(), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
 
       // ----- API -----
-      if (p === '/api/config') return json(res, { demoMode: process.env.DEMO_MODE === '1', demoPerson: process.env.DEMO_MODE === '1' ? 'grandma-ada' : null, passcode: !!passcode(), model: require('./lib/clients').MODEL, uptime: process.uptime() });
+      if (p === '/api/config') return json(res, { guest: !!guest, demoMode: !!guest || process.env.DEMO_MODE === '1', demoPerson: guest ? guest.id : process.env.DEMO_MODE === '1' ? 'grandma-ada' : null, passcode: !!passcode(), model: require('./lib/clients').MODEL, uptime: process.uptime() });
       if (p === '/api/status') return json(res, { connectors: Object.fromEntries(Object.entries(await gateway.discover()).map(([k]) => [k, true])), health: skald.health, uptime: process.uptime() });
-      if (p === '/api/people' && req.method === 'GET') return json(res, { people: store.people.list().map(skald.personView) });
+      if (p === '/api/people' && req.method === 'GET') return json(res, { people: store.people.list().filter((x) => !guest || x.id === guest.id).map(skald.personView) });
       if (p === '/api/people' && req.method === 'POST') {
         const b = await readJSONBody(req);
         if (!b.name || !String(b.name).trim()) return json(res, { error: 'Give the storyteller a name' }, 400);
