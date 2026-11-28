@@ -113,7 +113,7 @@ Local development works without a Sprite: every connector reports "not set up" a
 | `SKALD_PINECONE_INDEX` | `skald-mem` | Pinecone index name |
 | `SKALD_DEBUG_TIMING` | unset | `1` logs one `[timing]` line per answer (input, recall, model, save, tts_start in ms) plus background upsert, Ollama load/prompt/eval and HTTP send times. Never logs answers |
 | `SKALD_TURN_MODEL_MS` | `4500` | Hard time budget for the interview model per answer; when it is missed, the follow-up is built from her last answer |
-| `SKALD_LOCAL_MODEL` / `SKALD_LOCAL_OLLAMA` | `llama3.2:3b` / `http://127.0.0.1:11434` | The Ollama on the Sprite. It is warmed at start and after `/try` (`SKALD_LOCAL_WARM=0` turns that off), kept loaded with `keep_alive` `30m`, `num_ctx` 1024 |
+| `SKALD_LOCAL_MODEL` / `SKALD_LOCAL_OLLAMA` | `llama3.2:3b` / `http://127.0.0.1:11434` | The Ollama on the Sprite. The model is loaded lazily by the first conversation turn (that turn uses the built-in reply while it loads; `SKALD_LOCAL_WARM=0` turns the background load off), `keep_alive` `5m` so it unloads before the Sprite sleeps, `num_ctx` 1024. `scripts/sprite-services.sh` creates the `ollama` and `skald` services |
 | `SKALD_CHAPTER_MODEL_MS` | `9000` | Time budget for the model when writing a chapter; on timeout the chapter is assembled from her own words |
 | `SKALD_LOCAL_OLLAMA` / `SKALD_LOCAL_MODEL` | `http://127.0.0.1:11434` / `llama3.2:3b` | Ollama server on the Sprite, used when the cloud connector is out of credits |
 | `SKALD_GW_DEEPGRAM` etc. | discovered | Pin a connector's gateway base URL |

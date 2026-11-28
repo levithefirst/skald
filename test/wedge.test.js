@@ -26,11 +26,12 @@ function fakeOllama(mode) {
   const st = { n: 0, closed: 0, open: 0 };
   let chain = Promise.resolve();
   const server = http.createServer((req, res) => {
-    const my = ++st.n; st.open++;
+    const my = req.url === '/api/chat' ? ++st.n : 0; st.open++;
     res.on('close', () => { st.closed++; st.open--; });
     req.on('data', () => {});
     req.on('end', () => {
       if (mode === 'stuck') return;
+      if (!my) { res.end('{}'); return; } // /api/ps and friends answer at once; only chat queues
       chain = chain.then(() => new Promise((done) => {
         res.on('close', done);
         if (my === 1) return; // never replies; released when the client aborts

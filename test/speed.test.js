@@ -36,15 +36,15 @@ function streamResponse(lines, { gapMs = 40 } = {}) {
 const tok = (t, done = false) => ({ message: { content: t }, done, ...(done ? { load_duration: 0, eval_count: 40 } : {}) });
 const deadCloud = async () => { throw Object.assign(new Error('ollama: HTTP 402'), { status: 402 }); };
 
-test('every Ollama call asks to stay loaded for 30 minutes; local calls pin num_ctx 1024 and cap tokens', async () => {
+test('every Ollama call asks to stay loaded for 5 minutes (so it unloads before the Sprite sleeps); local calls pin num_ctx 1024 and cap tokens', async () => {
   const bodies = [];
   const cloud = async (c, p, o) => { bodies.push(JSON.parse(o.body)); return res({ message: { content: '{"a":1}' } }); };
   await clients.ollama(cloud).chat([{ role: 'user', content: 'x' }], { json: true });
   const local = [];
   const fetchImpl = async (u, o) => { local.push(JSON.parse(o.body)); return res({ message: { content: '{"a":1}' } }); };
   await clients.ollama(deadCloud, { fetchImpl, localUrl: 'http://x' }).chat([{ role: 'user', content: 'x' }], { json: true, maxTokens: 80 });
-  assert.strictEqual(bodies[0].keep_alive, '30m', 'cloud call');
-  assert.strictEqual(local[0].keep_alive, '30m', 'local call');
+  assert.strictEqual(bodies[0].keep_alive, '5m', 'cloud call');
+  assert.strictEqual(local[0].keep_alive, '5m', 'local call');
   assert.strictEqual(local[0].options.num_ctx, 1024);
   assert.strictEqual(local[0].options.num_predict, 80);
   assert.strictEqual(bodies[0].options.num_ctx, undefined, 'cloud models manage their own context');
@@ -58,7 +58,7 @@ test('warm-up: a tiny generate with the same num_ctx and keep_alive; throttled t
   assert.strictEqual(await llm.warm(), false, 'second warm-up inside a minute is skipped');
   assert.strictEqual(seen.length, 1);
   assert.strictEqual(seen[0].u, 'http://ollama:11434/api/generate');
-  assert.deepStrictEqual({ m: seen[0].b.model, k: seen[0].b.keep_alive, c: seen[0].b.options.num_ctx, n: seen[0].b.options.num_predict, s: seen[0].b.stream }, { m: 'llama3.2:3b', k: '30m', c: 1024, n: 1, s: false });
+  assert.deepStrictEqual({ m: seen[0].b.model, k: seen[0].b.keep_alive, c: seen[0].b.options.num_ctx, n: seen[0].b.options.num_predict, s: seen[0].b.stream }, { m: 'llama3.2:3b', k: '5m', c: 1024, n: 1, s: false });
   assert.strictEqual(await clients.ollama(deadCloud, { fetchImpl: async () => { throw new Error('down'); }, localUrl: 'http://x' }).warm({ force: true }), false, 'a dead model never throws');
 });
 

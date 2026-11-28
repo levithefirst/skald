@@ -120,9 +120,25 @@ function tagPage(ch, qrUrl) {
 <div class="tags">${[1, 2, 3, 4].map(() => `<div class="tag"><img src="${qrUrl}" alt="QR code linking to ${esc(ch.title)}"><h2>${esc(ch.title)}</h2><p>Scan to hear ${esc(ch.personName)} tell it</p></div>`).join('')}</div>`);
 }
 
+// Public pages (/, /demo) are rendered once and served from memory until the files they show change (or a minute
+// passes). They never wait on Ollama or any connector, so they answer instantly on a cold wake.
+const memo = new Map();
+const mtime = (...parts) => { try { return fs.statSync(store.p(...parts)).mtimeMs; } catch { return 0; } };
+function memoized(key, fingerprint, fn, ttlMs = 60000) {
+  const e = memo.get(key), t = performance.now();
+  if (e && e.fp === fingerprint && t - e.at < ttlMs) return e.html;
+  const html = fn();
+  memo.set(key, { fp: fingerprint, at: t, html });
+  return html;
+}
+
 // The public landing page lives in lib/landing.js. It also carries the family passcode form, so a wrong
 // passcode (or too many tries) re-renders it with the form open and an error.
 function loginPage(err) {
+  if (err) return renderLanding(true);
+  return memoized('landing', `${SITE()}|${mtime('chapters', DEMO_ID + '.json')}`, () => renderLanding(false));
+}
+function renderLanding(err) {
   const chapter = store.chapters.get(DEMO_ID);
   const seedStory = chapter ? null : require('./scripts/seed-data').seedPerson().stories[0];
   return landingPage({ err, site: SITE(), chapter, seedStory });
@@ -247,7 +263,7 @@ function createServer(skald = createSkald()) {
 
 
       // ----- public /demo: the agent loop, recorded from a real run, plus how Skald works -----
-      if (p === '/demo' && req.method === 'GET') return send(res, 200, demoPage(), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+      if (p === '/demo' && req.method === 'GET') return send(res, 200, memoized('demo', `${mtime('chapters')}|${mtime('people', 'grandma-ada.json')}|${mtime('lastcheck.json')}|${SITE()}`, demoPage, 30000), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
       if ((m = /^\/demo\/clip\/(\d)$/.exec(p)) && (req.method === 'GET' || req.method === 'HEAD')) {
         const a = demoStory()?.answers[+m[1]];
         if (!a?.clip?.path) return send(res, 404, 'No such clip', 'text/plain');
@@ -265,11 +281,10 @@ function createServer(skald = createSkald()) {
       if (p === '/try' && (req.method === 'GET' || req.method === 'HEAD')) {
         let g = guests.fromCookie(req.headers.cookie);
         if (!g) {
-          const r = await guests.createGuest(clientIp(req), skald.memoryFor());
+          const r = await guests.createGuest(clientIp(req), null); // no connector call here: memory is seeded on the first conversation request
           if (r.error) return send(res, r.status, page('Sandbox full', `<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a><h1>${esc(r.error)}</h1><p>The listen page for the demo chapter is always open: <a href="/s/bruhwudcm5">Selling akara at Itoku market</a>.</p>`), 'text/html; charset=utf-8');
           g = r.person;
         }
-        skald.warm(); // a visitor is about to talk: have the Sprite model loaded (throttled to once a minute)
         const cookie = `skaldg=${guests.cookieValue(g.id)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
         // Lightweight wake page first (no Pinecone wait). Browser then loads the interview at /.
         const wake = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=/"><title>Getting your sandbox ready · Skald</title><style>body{margin:0;background:#FBF6EE;color:#2B1E16;font:18px/1.5 system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:1.5rem;text-align:center}p{max-width:24rem}</style></head><body><p>Getting your sandbox ready… Skald is waking the Sprite and setting up your throwaway copy of Grandma Ada.</p><script>location.replace('/')</script></body></html>`;
@@ -309,6 +324,7 @@ function createServer(skald = createSkald()) {
       if ((m = /^\/api\/people\/([a-z0-9-]+)\/open$/.exec(p)) && req.method === 'POST') {
         const b = await readJSONBody(req);
         // Seeding the guest's memory in Pinecone must not hold the first screen: wait briefly, then open on the local copy.
+        if (guest) guests.seed(guest, skald.memoryFor());
         if (guest) await Promise.race([guests.whenSeeded(guest.id), new Promise((r) => setTimeout(r, Number(process.env.SKALD_SEED_WAIT_MS || 2500)).unref?.())]);
         return json(res, await skald.open(m[1], b.mode, { fresh: !!b.fresh }));
       }
@@ -339,24 +355,36 @@ function createServer(skald = createSkald()) {
   });
 }
 
-// After the server is listening. Nothing here is awaited by a request: find the connectors first (so the first visitor
-// does not pay for it, and so the model load below does not starve that lookup), then load the Sprite model.
-function onListening(app, { gw = gateway, waitMs = 2000 } = {}) {
-  const found = Promise.resolve().then(() => gw.discover()).then((b) => console.log(`gateway connectors: ${Object.keys(b || {}).join(', ') || 'none found yet (will keep retrying)'}`)).catch(() => {});
-  let t; const pause = new Promise((r) => { t = setTimeout(r, waitMs); });
-  return Promise.race([found, pause]).then(() => { clearTimeout(t); return app.warm({ force: true }); }).catch(() => false);
+// After the server is listening: a background task, bounded, that can never throw. It only looks up the Sprites
+// connectors (so the first conversation does not pay for it). The Ollama model is NOT loaded here: the first
+// conversation turn loads it lazily, and until it is in memory that turn uses the built-in fallback reply.
+function onListening(app, { gw = gateway, hardMs = Number(process.env.SKALD_BOOT_TASK_MS || 15000) } = {}) {
+  let t; const cap = new Promise((r) => { t = setTimeout(r, hardMs); });
+  const work = (async () => {
+    try { const b = await gw.discover(); console.log(`gateway connectors: ${Object.keys(b || {}).join(', ') || 'none found yet (will keep retrying)'}`); }
+    catch (e) { console.error('[skald] boot task:', e && e.message); }
+  })();
+  return Promise.race([work, cap]).catch(() => {}).finally(() => clearTimeout(t));
+}
+
+// One bad request, timer or connector must not take the whole service down: log it and keep serving.
+function installCrashGuards() {
+  process.on('uncaughtException', (e) => console.error('[skald] uncaughtException (still serving):', (e && e.stack) || e));
+  process.on('unhandledRejection', (r) => console.error('[skald] unhandledRejection (still serving):', (r && r.stack) || r));
 }
 
 if (require.main === module) {
+  installCrashGuards();
   store.ensureDir(store.DATA);
-  const app = createSkald();
+  const app = createSkald(); // builds clients only; no network
   const srv = createServer(app);
   // The Sprites edge proxy reuses upstream connections; Node's 5 s default closes them first and the proxy stalls ~11 s on the race.
   srv.keepAliveTimeout = 65000; srv.headersTimeout = 66000;
+  // Bind first. Nothing before this line waits on Ollama, Pinecone, Deepgram, Box or the gateway.
   srv.listen(PORT, '0.0.0.0', () => {
     console.log(`Skald listening on :${PORT} (boot ${BOOT_MS} ms)${process.env.DEMO_MODE === '1' ? ' · DEMO_MODE' : ''}${passcode() ? '' : ' · no SKALD_PASSCODE set, / is open'}`);
     onListening(app);
   });
 }
 
-module.exports = { createServer, wakeNote, onListening };
+module.exports = { createServer, wakeNote, onListening, installCrashGuards };

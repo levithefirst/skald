@@ -25,6 +25,7 @@ function streamingOllama({ delay = 0 } = {}) {
   const server = http.createServer((req, res2) => {
     let b = ''; req.on('data', (c) => (b += c));
     req.on('end', async () => {
+      if (req.url === '/api/ps') { res2.writeHead(200, { 'content-type': 'application/json' }); return res2.end('{}'); } // no model list: carry on
       seen.push({ url: req.url, body: JSON.parse(b || '{}') });
       res2.on('close', () => { if (!res2.writableFinished) st.cancelled++; });
       await sleep(delay); if (res2.destroyed) return;
@@ -73,7 +74,7 @@ test('real socket, real fetch: a slow first byte (3.3 s) and the early stop on n
   await sleep(150);
   assert.strictEqual(f.st.cancelled, 1, 'the stream was cut short on purpose once next_question was complete');
   const body = f.seen[0].body;
-  assert.deepStrictEqual({ stream: body.stream, keep_alive: body.keep_alive, ctx: body.options.num_ctx, predict: body.options.num_predict }, { stream: true, keep_alive: '30m', ctx: 1024, predict: 80 });
+  assert.deepStrictEqual({ stream: body.stream, keep_alive: body.keep_alive, ctx: body.options.num_ctx, predict: body.options.num_predict }, { stream: true, keep_alive: '5m', ctx: 1024, predict: 80 });
   f.close();
 });
 
@@ -130,19 +131,17 @@ test('a turn that times out re-warms the model in the background instead of leav
   process.env.SKALD_LOCAL_WARM = '0';
 });
 
-test('start-up: connectors are looked up first, then the model is warmed, without ever blocking the caller', async () => {
-  const order = []; let release;
-  const gw = { discover: () => new Promise((r) => { release = () => { order.push('discovered'); r({ pinecone: 'x' }); }; }) };
-  const app = { warm: () => { order.push('warm'); return Promise.resolve(true); } };
-  const t0 = Date.now();
-  const p = onListening(app, { gw, waitMs: 5000 });
+test('start-up: the background task only looks up connectors, never loads the model, is bounded and never throws', async () => {
+  const app = { warm: () => { throw new Error('the model must not be warmed at boot'); } };
+  let release; const t0 = Date.now();
+  const p = onListening(app, { gw: { discover: () => new Promise((r) => { release = () => r({ pinecone: 'x' }); }) }, hardMs: 5000 });
   assert.ok(Date.now() - t0 < 50, 'returns immediately');
-  await sleep(30); assert.deepStrictEqual(order, []); release(); await p;
-  assert.deepStrictEqual(order, ['discovered', 'warm']);
-  // a gateway lookup that hangs does not delay the warm-up past the wait
-  const slow = { discover: () => new Promise(() => {}) }; order.length = 0;
-  const t1 = Date.now(); await onListening(app, { gw: slow, waitMs: 120 });
-  assert.deepStrictEqual(order, ['warm']); assert.ok(Date.now() - t1 < 600);
+  await sleep(20); release(); await p;
+  // a lookup that hangs is cut off by the hard timeout; one that throws is swallowed
+  const t1 = Date.now(); await onListening(app, { gw: { discover: () => new Promise(() => {}) }, hardMs: 150 });
+  assert.ok(Date.now() - t1 < 800);
+  await onListening(app, { gw: { discover: () => { throw new Error('gateway exploded'); } }, hardMs: 150 });
+  await onListening(app, { gw: { discover: () => Promise.reject(new Error('nope')) }, hardMs: 150 });
 });
 
 test('open never waits for warm-up or for slow guest seeding (first open after a restart took 13.7 s)', async (t) => {
@@ -161,7 +160,7 @@ test('open never waits for warm-up or for slow guest seeding (first open after a
   const cookie = `skaldg=${guests.cookieValue(person.id)}`;
   let t0 = Date.now();
   const trial = await fetch(base + '/try', { headers: { cookie }, redirect: 'manual' });
-  assert.ok(Date.now() - t0 < 1500 && trial.status === 200, '/try fires the warm-up and returns at once');
+  assert.ok(Date.now() - t0 < 1500 && trial.status === 200, '/try returns at once');
   t0 = Date.now();
   const open = await fetch(`${base}/api/people/${person.id}/open`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ fresh: true }) }).then((r) => r.json());
   assert.ok(Date.now() - t0 < 2500, `open took ${Date.now() - t0} ms`);
