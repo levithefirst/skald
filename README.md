@@ -12,7 +12,9 @@
 
 ![Skald: the interview screen](docs/screenshot.png)
 
-**Try it now, no passcode: <https://skald-b63ei.sprites.app/try>.** It gives you your own throwaway copy of Grandma Ada (her saved answers and memory), rate-limited, never touching a real storybook. Talk or type, watch Skald remember last week's story, then make it a chapter.
+**Try it now, no passcode: <https://skald-b63ei.sprites.app/try>.** It gives you your own throwaway copy of Grandma Ada (her saved answers and memory), rate-limited, never touching a real storybook. Talk or type, watch Skald remember last week's story (the opening line quotes a real Pinecone recall, and the screen says so), then make it a chapter.
+
+**No login needed for any of these:** [`/demo`](https://skald-b63ei.sprites.app/demo) (a recorded session, what runs where, and a button that makes one real call through each connector with timings), [a finished story chapter](https://skald-b63ei.sprites.app/s/bruhwudcm5), and [a recipe card](https://skald-b63ei.sprites.app/s/rtnx2qm3jr). Every chapter has a *Download as ZIP* link (`/s/<id>/export.zip`: markdown, html, QR, her clips), because the Sprites Box connector blocks file uploads. Fonts are the system's own; the pages make no third-party requests.
 
 **Or hear a finished chapter (public listen page):** the demo chapter *Selling akara at Itoku market*, played in a labelled demo voice, is at <https://skald-b63ei.sprites.app/s/bruhwudcm5>. The interview app itself sits behind a family passcode.
 

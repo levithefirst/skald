@@ -14,7 +14,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const BOOT_MS = Math.round(process.uptime() * 1000);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webm': 'audio/webm', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 
-const secret = require('./lib/secretkey');
+const secret = require('./lib/signingkey');
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 const loginFails = new Map(); // ip -> failed-login timestamps (8 per 10 minutes, then 429)
 const passcode = () => process.env.SKALD_PASSCODE || '';
@@ -81,7 +81,7 @@ blockquote{margin:1rem 0;padding:.25rem 1rem;border-left:4px solid var(--primary
 input{width:100%;min-height:56px;font:inherit;padding:.6rem 1rem;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
 a.brand{min-height:48px}.foot a{display:inline-block;padding:.75rem .3rem}
 ul.list{list-style:none;padding:0}ul.list li{display:flex;gap:.75rem;align-items:center;justify-content:space-between;border-top:1px solid var(--border);padding:.8rem 0}`;
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">`;
+const FONTS = ``;
 const SITE = () => (process.env.SKALD_PUBLIC_URL || '').replace(/\/$/, '');
 const metaTags = (title, desc) => `<meta name="description" content="${esc(desc)}"><meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:image" content="${SITE()}/logo.png"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${SITE()}/logo.png">`;
 const DESC = 'Skald interviews a grandparent by voice, remembers last week, asks about the gaps, and files each story as a chapter with a QR that wakes a sleeping Fly Sprite to play her own recording.';
