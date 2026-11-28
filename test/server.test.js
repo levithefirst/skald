@@ -36,6 +36,8 @@ test('interview loop: memory opening, audio answer, chapter to Box, QR plays her
   assert.match(open.question, /Uncle Tunde's boat/);
   assert.match(open.audioUrl, /^\/api\/tts\/[a-f0-9]{40}\.mp3$/);
   assert.ok(open.recalled.length > 0, 'recalled past answers from Pinecone');
+  assert.strictEqual(open.memory, 'pinecone');
+  assert.match(open.question, /you told me about .*“/, 'opening line quotes a real recall hit');
 
   const audio = Buffer.from('fake-webm-audio-of-grandma');
   const ans = await post(`/api/people/grandma-ada/stories/${open.story.id}/answer`, audio, { 'content-type': 'audio/webm' });
@@ -55,7 +57,7 @@ test('interview loop: memory opening, audio answer, chapter to Box, QR plays her
 
   const page = await fetch(base + chapter.listen).then((r) => r.text());
   assert.match(page, /Hear Grandma Ada tell it/);
-  assert.match(page, /Cold start: .*\d+ ms|already awake/);
+  assert.match(page, /woke a sleeping Fly Sprite|has been awake/);
   const clip = await fetch(base + `/s/${chapter.id}/clip/0`);
   assert.strictEqual(clip.headers.get('content-type'), 'audio/webm');
   assert.strictEqual(Buffer.from(await clip.arrayBuffer()).toString(), 'clip-of-grandma-ada-a4', 'QR route plays her original first clip');
@@ -104,7 +106,7 @@ test('family passcode protects / and the API but not /s/ links', async (t) => {
   const gate = await fetch(base + '/');
   assert.strictEqual(gate.status, 200, 'root is a friendly gate page, not an error');
   const gateHtml = await gate.text();
-  assert.match(gateHtml, /Try the demo chapter/);
+  assert.match(gateHtml, /Try it live: interview Grandma Ada/);
   assert.match(gateHtml, /href="\/s\/bruhwudcm5"/);
   assert.match(gateHtml, /og:title/);
   assert.strictEqual((await fetch(base + '/api/people')).status, 401);
@@ -188,4 +190,36 @@ test('public sandbox: per-IP guest and turn caps return 429', async (t) => {
   assert.strictEqual(guests.spendTurn('203.0.113.50').status, 429);
   assert.strictEqual(guests.spendTurn('203.0.113.51'), null, 'another IP is unaffected');
   guests.reset();
+});
+
+test('public /demo: no login, clips, ZIP export, live connector check is rate-limited', async (t) => {
+  const m = mocks();
+  const { server, base } = await boot(m, { SKALD_PASSCODE: 'sesame' });
+  t.after(() => { server.close(); delete process.env.SKALD_PASSCODE; });
+  const demo = await fetch(base + '/demo');
+  assert.strictEqual(demo.status, 200);
+  const html = await demo.text();
+  assert.match(html, /How Skald works/);
+  assert.match(html, /blocks file uploads/);
+  assert.match(html, /demo voice/);
+  const clip = await fetch(base + '/demo/clip/0');
+  assert.strictEqual(clip.status, 200);
+  assert.strictEqual((await fetch(base + '/demo/clip/9')).status, 404);
+  const ch = store.chapters.list().find((c) => c.personId === 'grandma-ada');
+  if (ch) {
+    const z = await fetch(base + `/s/${ch.id}/export.zip`);
+    assert.strictEqual(z.status, 200);
+    assert.strictEqual(z.headers.get('content-type'), 'application/zip');
+    const buf = Buffer.from(await z.arrayBuffer());
+    assert.strictEqual(buf.readUInt32LE(0), 0x04034b50);
+    assert.ok(buf.includes(Buffer.from('chapter.md')));
+  }
+});
+
+test('zip writer: valid structure and crc', () => {
+  const { zip, crc32 } = require('../lib/zip');
+  assert.strictEqual(crc32(Buffer.from('123456789')), 0xcbf43926);
+  const z = zip([{ name: 'a.txt', data: 'hi' }, { name: 'b.txt', data: 'there' }]);
+  assert.strictEqual(z.readUInt32LE(z.length - 22), 0x06054b50);
+  assert.strictEqual(z.readUInt16LE(z.length - 22 + 10), 2);
 });

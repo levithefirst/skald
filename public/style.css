@@ -102,3 +102,6 @@ html.dark .talk.rec { color: #1A0F0A; }
 .fallbacks { font-size: .9rem; color: var(--muted); background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: .5rem .8rem; margin: .5rem 0 0; }
 .fallbacks strong { color: var(--text); }
 main:focus, main:focus-visible { outline: none; }
+.pulse{animation:pulse 1.2s ease-in-out infinite;background:var(--primary);color:var(--on-primary)}
+@keyframes pulse{50%{transform:scale(1.05)}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}}

@@ -75,7 +75,9 @@
     if (window.speechSynthesis) speechSynthesis.cancel();
     if (url) {
       var a = new Audio(url); state.audio = a;
-      a.play().catch(function () { /* autoplay blocked until first tap; Replay works */ });
+      $('replay').textContent = '🔊 Hear it again'; $('replay').classList.remove('pulse');
+      a.play().catch(function () { $('replay').textContent = '▶ Tap to hear Skald’s question'; $('replay').classList.add('pulse'); });
+      a.onplaying = function () { $('replay').classList.remove('pulse'); };
     } else if (window.speechSynthesis && text) {
       var u = new SpeechSynthesisUtterance(text); u.rate = 0.92; speechSynthesis.speak(u);
     }
@@ -90,10 +92,10 @@
     $('talk').disabled = on; $('make').disabled = on || !(state.story && state.story.answers.length);
     $('talk-label').textContent = on ? 'Skald is thinking…' : 'Hold to talk';
   }
-  function renderQuestion(q, recalled) {
+  function renderQuestion(q, recalled, memory) {
     $('question').textContent = q;
     var r = (recalled || [])[0];
-    if (r && r.title) { $('recalled').hidden = false; $('recalled').textContent = 'Remembering: “' + r.title + '”' + (r.sessionDate ? ' (' + r.sessionDate + ')' : ''); }
+    if (r && r.title) { $('recalled').hidden = false; $('recalled').textContent = 'Remembering: “' + r.title + '”' + (r.sessionDate ? ' (' + r.sessionDate + ')' : '') + (memory === 'pinecone' ? ' · recalled from Pinecone' : ' · from local notes (Pinecone unavailable)'); }
     else $('recalled').hidden = true;
   }
   function renderStory(s) {
@@ -174,7 +176,7 @@
     try {
       var j = await postJSON('/api/people/' + state.person.id + '/open', { mode: state.mode, fresh: fresh });
       thinking(false);
-      renderStory(j.story); renderQuestion(j.question, j.recalled);
+      renderStory(j.story); renderQuestion(j.question, j.recalled, j.memory);
       speak(j.question, j.audioUrl); warn(j.warnings);
       $('main').focus({ preventScroll: true });
     } catch (e) { thinking(false); toast(e.message, true); }
@@ -246,7 +248,7 @@
     warn(j.warnings);
     if (j.needText) { state.pendingClip = j.pendingClip; openType('I kept the recording. Type what she said and it will be saved with her voice.'); return; }
     $('type-form').hidden = true; $('type-toggle').setAttribute('aria-expanded', 'false');
-    renderStory(j.story); renderQuestion(j.question, j.recalled);
+    renderStory(j.story); renderQuestion(j.question, j.recalled, j.memory);
     if (j.engine) { var e = $('engine'); e.textContent = 'Next question by: ' + j.engine; e.hidden = false; }
     speak(j.question, j.audioUrl);
     if (j.story.complete && !j.story.chapterId) { toast(j.story.mode === 'recipe' ? 'That recipe is cookable now. Making the card…' : 'That story feels complete. Writing the chapter…'); makeChapter(); }

@@ -52,6 +52,8 @@ async function main() {
   // Keep the finished chapter's id stable across re-seeds so printed QR tags keep working.
   const oldMarket = old?.stories?.find((s) => s.id === 'seedmkt1');
   if (oldMarket?.chapterId && store.chapters.get(oldMarket.chapterId)) person.stories[0].chapterId = oldMarket.chapterId;
+  const oldJlf = old?.stories?.find((s) => s.id === 'seedjlf1');
+  if (oldJlf?.chapterId && store.chapters.get(oldJlf.chapterId)) person.stories.find((s) => s.id === 'seedjlf1').chapterId = oldJlf.chapterId;
   store.people.save(person);
 
   console.log('Embedding answers into memory (Pinecone namespace "' + person.family + '")');
@@ -66,6 +68,14 @@ async function main() {
   for (const a of story.answers) await mem.remember(person, story, a, a.at.slice(0, 10));
   const box = await chapters.syncToBox(bx, ch);
   console.log(box.ok ? `  Saved to Box ✓ ${box.url}` : `  ! ${box.error}\n  Chapter kept on the Sprite; retry from the app.`);
+  // A second, different kind of chapter: the recipe card (no LLM needed, built from the story map).
+  const rs = person.stories.find((s) => s.id === 'seedjlf1');
+  if (rs) {
+    const rch = await chapters.buildChapter(person, rs, { title: rs.title, body: '', pullQuote: iv.pullQuote(rs), source: 'local' });
+    store.people.save(person);
+    const rbox = await chapters.syncToBox(bx, rch);
+    console.log(`Recipe chapter ${rch.listenUrl} ${rbox.ok ? '(filed in Box)' : '(' + rbox.error + ')'}`);
+  }
   console.log(`\nDone. Chapter QR: ${ch.listenUrl}\nStart with: DEMO_MODE=1 npm start`);
 }
 

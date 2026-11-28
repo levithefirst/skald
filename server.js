@@ -58,12 +58,13 @@ function sendFile(req, res, file, cache = 'public, max-age=300') {
   fs.createReadStream(file).pipe(res);
 }
 
-// Time from process start to the first request it served: on a Sprite that is the wake.
+// Time from process start to the first request it served: on a Sprite that is the cold start.
 let FIRST_HIT_MS = null;
 function wakeNote() {
   const up = process.uptime();
-  if (FIRST_HIT_MS != null && up < 120) return `Cold start: Skald's server was up in ${FIRST_HIT_MS} ms after the Sprite woke (VM resume time not included).`;
-  return '';
+  if (FIRST_HIT_MS != null && up < 120) return `This page woke a sleeping Fly Sprite: the server was up in ${FIRST_HIT_MS} ms (the VM's own resume time is on top of that).`;
+  const m = Math.round(up / 60);
+  return `Served by a Fly Sprite that has been awake ${m < 60 ? m + ' min' : Math.round(m / 60) + ' h'}. It sleeps when nobody is using it and wakes on a QR scan.`;
 }
 
 const PAGE_CSS = `:root{--bg:#FBF6EE;--surface:#FFFFFF;--text:#2B1E16;--muted:#6B5B4E;--primary:#A84B24;--on-primary:#FFFFFF;--accent:#46624A;--danger:#A3262A;--border:#E3D5C1}
@@ -99,12 +100,12 @@ function listenPage(ch) {
 <div class="card">
 ${clips.length ? `<button class="btn" id="play" type="button" aria-label="Play ${esc(ch.personName)} telling this story">▶ Hear ${esc(ch.personName)} tell it</button>
 <audio id="a" preload="auto" src="${clips[0]}"></audio><noscript><audio controls src="${clips[0]}"></audio></noscript>
-<p class="tiny muted" id="np" aria-live="polite">${clips.length} clip${clips.length > 1 ? 's' : ''} in ${esc(ch.personName.split(' ')[0])}'s own recorded voice.${demo ? ' <span class="badge">demo voice</span>' : ''}</p>` : '<p class="muted">No recording for this one yet.</p>'}
+<p class="tiny muted" id="np" aria-live="polite">${clips.length} clip${clips.length > 1 ? 's' : ''} in ${esc(ch.personName.split(' ')[0])}${demo ? ' demo voice: a synthetic stand-in for her, clearly labelled <span class="badge">demo voice</span>. Real families hear their own recordings.' : '\'s own recorded voice.'}</p>` : '<p class="muted">No recording for this one yet.</p>'}
 </div>
 ${ch.pullQuote ? `<blockquote>“${esc(ch.pullQuote)}”</blockquote>` : ''}
 <article>${body}</article>
-${wakeNote() ? `<p class="tiny muted" id="wake">${esc(wakeNote())}</p>` : ''}
-<p class="foot"><a href="/s/${ch.id}/tag">Print heirloom tag</a> · <a href="/s/${ch.id}/page">Printable page</a> · <a href="/try">Try Skald yourself</a></p>
+<p class="tiny muted" id="wake">${esc(wakeNote())}</p>
+<p class="foot"><a href="/s/${ch.id}/tag">Print heirloom tag</a> · <a href="/s/${ch.id}/page">Printable page</a> · <a href="/s/${ch.id}/export.zip">Download as ZIP</a> · <a href="/try">Try Skald yourself</a> · <a href="/demo">How it works</a></p>
 <script>(()=>{const c=${JSON.stringify(clips)};let i=0;const a=document.getElementById('a'),b=document.getElementById('play'),np=document.getElementById('np');if(!a)return;
 b.onclick=()=>{if(a.paused){a.play();b.textContent='❚❚ Pause';}else{a.pause();b.textContent='▶ Keep listening';}};
 a.onended=()=>{if(++i<c.length){a.src=c[i];a.play();np.textContent='Clip '+(i+1)+' of '+c.length;}else{i=0;a.src=c[0];b.textContent='▶ Hear it again';}};})();</script>`);
@@ -121,8 +122,10 @@ function loginPage(err) {
   return page('Skald · a family storybook that wakes on a QR scan', `<a class="brand" href="/"><img src="/logo-192.png" alt="Skald logo">Skald</a>
 <h1>Hand grandma the phone.</h1>
 <p>Skald is a voice agent that lives on a Fly.io Sprite. It interviews a grandparent, remembers what she said last week, asks about the gaps, and files each story as a chapter with a QR code that wakes the sleeping Sprite to play her own recording.</p>
-<p><a class="btn" href="/s/bruhwudcm5">Try the demo chapter</a> <a class="btn" href="/try" style="background:var(--accent)">Try the live sandbox</a></p>
-<p class="tiny muted">The demo chapter is public and plays a clearly labelled synthetic voice. The sandbox is your own throwaway copy of Grandma Ada, rate-limited, never touching a real family's storybook.</p>
+<p><a class="btn" href="/try">Try it live: interview Grandma Ada</a></p>
+<p><a class="btn" href="/s/bruhwudcm5" style="background:var(--accent)">Hear the demo chapter</a> <a class="btn" href="/demo" style="background:var(--accent)">How it works</a></p>
+<p class="tiny muted">${demoChapters().map((c) => `<a href="/s/${esc(c.id)}">${esc(c.mode === 'recipe' ? 'Recipe: ' : 'Chapter: ')}${esc(c.title)}</a>`).join(' · ')}</p>
+<p class="tiny muted">No login needed for any of this. The sandbox is your own throwaway copy of Grandma Ada, rate-limited, never touching a real family's storybook. The demo chapters play a clearly labelled synthetic voice.</p>
 <h2>Family passcode</h2>
 <form method="post" action="/login" class="card"><label for="pc">Real families only: enter the family passcode</label><input type="text" name="username" value="family" autocomplete="username" hidden><input id="pc" name="passcode" type="password" autocomplete="current-password" required>
 ${err ? `<p role="alert" style="color:var(--danger)">That passcode did not match.</p>` : ''}<p><button class="btn" type="submit">Open the storybook</button></p></form>`);
@@ -140,6 +143,45 @@ function familyPage() {
 <p><a href="/">← Back to the interview</a></p>`);
 }
 
+
+let lastCheck = null;
+const demoPerson = () => store.people.get('grandma-ada');
+const demoStory = () => demoPerson()?.stories.find((s) => s.id === 'seedmkt1');
+const demoChapters = () => store.chapters.list().filter((c) => c.personId === 'grandma-ada').sort((a, b) => (a.mode === 'recipe') - (b.mode === 'recipe'));
+
+function demoPage() {
+  const st = demoStory();
+  const chs = demoChapters();
+  const ch1 = chs.find((c) => c.mode !== 'recipe'), ch2 = chs.find((c) => c.mode === 'recipe');
+  lastCheck = lastCheck || store.readJSON(store.p('lastcheck.json'), null);
+  const loop = st ? st.answers.map((a, i) => `<div class="card"><p class="tiny muted">Skald asks</p><p><strong>${esc(a.question)}</strong></p><p class="tiny muted">Grandma Ada answers <span class="badge">demo voice</span></p><p>${esc(a.text)}</p>${a.clip?.path ? `<audio controls preload="none" src="/demo/clip/${i}"></audio>` : ''}</div>`).join('') : '<p class="muted">The demo session has not been seeded yet.</p>';
+  const mapRows = st?.map ? [['Who', [].concat(st.map.who || []).join(', ')], ['Where', st.map.where], ['When', st.map.when], ['What happened', st.map.what], ['How it ended', st.map.ending]].filter((r) => r[1]).map((r) => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('') : '';
+  const checkRows = (lastCheck?.results || []).map((r) => `<tr><th>${esc(r.connector)}</th><td>${r.ok ? '✓' : '✗'} ${esc(r.detail)} <span class="tiny muted">(${r.ms} ms)</span></td></tr>`).join('');
+  return page('How Skald works · Skald', `<a class="brand" href="/"><img src="/logo-192.png" alt="Skald logo">Skald</a>
+<h1>How Skald works</h1>
+<p>Skald is an agent that lives on a Fly.io Sprite and interviews a grandparent. This page needs no login. Everything below is a <strong>labelled, consented demo session</strong> with a fictional storyteller, Grandma Ada, in a clearly labelled synthetic voice. Real families use the passcode-protected app and their own recordings.</p>
+<p><a class="btn" href="/try">Try it live: interview Grandma Ada</a></p>
+<h2>1. The loop, recorded from a real run</h2>
+<p class="muted">Each turn: she answers, Skald transcribes it (Deepgram), remembers it (Pinecone), updates its story map and picks the next question.</p>
+${loop}
+${mapRows ? `<div class="card"><h3>What Skald understood (its story map)</h3><table>${mapRows}</table><p class="tiny muted">Next time it opens with something like: “Last week you told me about Uncle Tunde's boat…”, found by a real Pinecone recall in the live sandbox.</p></div>` : ''}
+<h2>2. The finished chapters</h2>
+<ul>${ch1 ? `<li><a href="/s/${ch1.id}">Chapter: ${esc(ch1.title)}</a> (story, with a QR that wakes the Sprite)</li>` : ''}${ch2 ? `<li><a href="/s/${ch2.id}">Recipe card: ${esc(ch2.title)}</a> (a second kind of chapter, cross-examined until it can be cooked)</li>` : ''}</ul>
+<h2>3. What runs where</h2>
+<div class="card"><table>
+<tr><th>On the Sprite</th><td>The Node server, her saved recordings and chapters on persistent disk, and an Ollama model (llama3.2:3b). It sleeps for free and wakes when someone scans a QR.</td></tr>
+<tr><th>Deepgram</th><td>Working: speech to text for her answers, text to speech for Skald's questions.</td></tr>
+<tr><th>Pinecone</th><td>Working: every answer is embedded and stored; the next session's opening line comes from a recall hit.</td></tr>
+<tr><th>Ollama</th><td>The Cloud connector answers HTTP 402 on the free plan, so the story model runs on the Sprite itself. If that is down too, a built-in interviewer takes over. The app says which one answered.</td></tr>
+<tr><th>Box</th><td><strong>Honest note:</strong> the Sprites Box connector blocks file uploads. Skald files each chapter in Box as a folder tree (listen link, quote, the chapter text in readable folder names). The full chapter leaves the Sprite as a ZIP: <a href="/s/${ch1 ? ch1.id : 'bruhwudcm5'}/export.zip">download the demo chapter</a>.</td></tr>
+</table></div>
+<h2>4. What it did, run it yourself</h2>
+<div class="card"><p>One real call through each connector, with timings. Rate-limited.</p><p><button class="btn" id="chk" type="button">Run a live check</button></p>
+<table id="chk-out">${checkRows || '<tr><td class="muted">No check has been run since the last restart.</td></tr>'}</table>${lastCheck ? `<p class="tiny muted" id="chk-at">Last run ${esc(lastCheck.at)}</p>` : '<p class="tiny muted" id="chk-at"></p>'}</div>
+<script>document.getElementById('chk').onclick=async function(){var b=this,o=document.getElementById('chk-out');b.disabled=true;b.textContent='Checking…';try{var r=await fetch('/demo/check',{method:'POST'});var j=await r.json();if(!r.ok)throw new Error(j.error||'failed');o.innerHTML=j.results.map(function(x){return '<tr><th>'+x.connector+'</th><td>'+(x.ok?'✓ ':'✗ ')+x.detail.replace(/[<>&]/g,'')+' <span class="tiny muted">('+x.ms+' ms)</span></td></tr>'}).join('');document.getElementById('chk-at').textContent='Last run '+j.at}catch(e){o.innerHTML='<tr><td>'+String(e.message).replace(/[<>&]/g,'')+'</td></tr>'}b.disabled=false;b.textContent='Run it again'};</script>
+<p class="tiny muted">${esc(wakeNote())}</p>`, '<style>table{width:100%;border-collapse:collapse}th{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;white-space:nowrap}td{padding:.4rem 0;overflow-wrap:anywhere}audio{width:100%}</style>');
+}
+
 function createServer(skald = createSkald()) {
   return http.createServer(async (req, res) => {
     if (FIRST_HIT_MS == null) FIRST_HIT_MS = Math.round(process.uptime() * 1000);
@@ -149,7 +191,7 @@ function createServer(skald = createSkald()) {
       if (p === '/healthz') return json(res, { ok: true, uptime: process.uptime() });
 
       // ----- public listen routes (QR targets) -----
-      let m = /^\/s\/([a-z0-9]{10})(?:\/(clip\/(\d+)|qr\.png|tag|page))?$/.exec(p);
+      let m = /^\/s\/([a-z0-9]{10})(?:\/(clip\/(\d+)|qr\.png|tag|page|export\.zip))?$/.exec(p);
       if (m && (req.method === 'GET' || req.method === 'HEAD')) {
         const ch = store.chapters.get(m[1]);
         if (!ch) return send(res, 404, page('Not found', '<h1>That tag is not in the storybook.</h1><p><a href="/try">Try Skald in the public sandbox</a></p>'), 'text/html; charset=utf-8');
@@ -161,6 +203,15 @@ function createServer(skald = createSkald()) {
         }
         if (m[2] === 'qr.png') return sendFile(req, res, store.p('chapters', ch.id, 'qr.png'));
         if (m[2] === 'tag') return send(res, 200, tagPage(ch, `/s/${ch.id}/qr.png`), 'text/html; charset=utf-8');
+        if (m[2] === 'export.zip') {
+          const dir = store.p('chapters', ch.id);
+          const files = [{ name: 'README.txt', data: `Skald chapter export: ${ch.title}\nStoryteller: ${ch.personName}\nListen: ${ch.listenUrl}\nThe Sprites Box connector blocks file uploads, so this ZIP is how the full chapter leaves the Sprite.\n` }, { name: 'chapter.md', data: fs.readFileSync(path.join(dir, 'chapter.md')) }, { name: 'qr.png', data: fs.readFileSync(path.join(dir, 'qr.png')) }];
+          const qr = fs.readFileSync(path.join(dir, 'qr.png'));
+          files.push({ name: 'chapter.html', data: require('./lib/chapters').toHtml(ch, 'data:image/png;base64,' + qr.toString('base64')) });
+          ch.clips.forEach((c, i) => { const abs = store.p(c.path); if (fs.existsSync(abs)) files.push({ name: `clip-${i + 1}${path.extname(c.path)}`, data: fs.readFileSync(abs) }); });
+          const zbuf = require('./lib/zip').zip(files);
+          return send(res, 200, zbuf, 'application/zip', { 'Content-Disposition': `attachment; filename="skald-${ch.id}.zip"`, 'Cache-Control': 'no-store' });
+        }
         if (m[2] === 'page') {
           const qr = fs.readFileSync(store.p('chapters', ch.id, 'qr.png'));
           return send(res, 200, require('./lib/chapters').toHtml(ch, 'data:image/png;base64,' + qr.toString('base64')), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
@@ -187,9 +238,25 @@ function createServer(skald = createSkald()) {
       if (p === '/robots.txt') return send(res, 200, 'User-agent: *\nAllow: /s/\nDisallow: /api/\n', 'text/plain');
 
       // ----- static assets (no secrets in public/) -----
-      if (req.method === 'GET' && p !== '/' && !p.startsWith('/api/') && p !== '/family') {
+      if ((req.method === 'GET' || req.method === 'HEAD') && p !== '/' && !p.startsWith('/api/') && p !== '/family') {
         const f = path.normalize(path.join(PUBLIC, p));
         if (f.startsWith(PUBLIC + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile()) return sendFile(req, res, f, 'public, max-age=3600');
+      }
+
+
+      // ----- public /demo: the agent loop, recorded from a real run, plus how Skald works -----
+      if (p === '/demo' && req.method === 'GET') return send(res, 200, demoPage(), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
+      if ((m = /^\/demo\/clip\/(\d)$/.exec(p)) && (req.method === 'GET' || req.method === 'HEAD')) {
+        const a = demoStory()?.answers[+m[1]];
+        if (!a?.clip?.path) return send(res, 404, 'No such clip', 'text/plain');
+        return sendFile(req, res, store.p(a.clip.path), 'public, max-age=86400');
+      }
+      if (p === '/demo/check' && req.method === 'POST') {
+        const over = guests.spendCheck(clientIp(req));
+        if (over) return json(res, { error: over.error }, over.status);
+        lastCheck = await require('./lib/livecheck').run();
+        store.writeJSON(store.p('lastcheck.json'), lastCheck);
+        return json(res, lastCheck);
       }
 
       // ----- public sandbox: /try gives a visitor their own throwaway copy of Grandma Ada -----
@@ -208,7 +275,7 @@ function createServer(skald = createSkald()) {
       if (!authed(req)) {
         guest = guests.fromCookie(req.headers.cookie);
         const own = guest && new RegExp(`^/api/people/${guest.id}/(open|stories/[a-z0-9]+/(answer|chapter))$`).test(p);
-        const gm = guest && ((p === '/' && req.method === 'GET') || p === '/api/config' || (p === '/api/people' && req.method === 'GET') || (own && req.method === 'POST'));
+        const gm = guest && ((p === '/' && req.method === 'GET') || p === '/api/config' || (p === '/api/people' && req.method === 'GET') || p === '/api/status' || (own && req.method === 'POST'));
         if (!gm) guest = null;
         else if (/\/(open|answer|chapter)$/.test(p)) {
           const over = guests.spendTurn(clientIp(req));
@@ -226,7 +293,7 @@ function createServer(skald = createSkald()) {
       if (p === '/family' && req.method === 'GET') return send(res, 200, familyPage(), 'text/html; charset=utf-8', { 'Cache-Control': 'no-store' });
 
       // ----- API -----
-      if (p === '/api/config') return json(res, { guest: !!guest, demoMode: !!guest || process.env.DEMO_MODE === '1', demoPerson: guest ? guest.id : process.env.DEMO_MODE === '1' ? 'grandma-ada' : null, passcode: !!passcode(), model: require('./lib/clients').MODEL, uptime: process.uptime() });
+      if (p === '/api/config') return json(res, { guest: !!guest, demoMode: !!guest || process.env.DEMO_MODE === '1', demoPerson: guest ? guest.id : process.env.DEMO_MODE === '1' ? 'grandma-ada' : null, passcode: !!passcode(), model: skald.engineLabel(), uptime: process.uptime() });
       if (p === '/api/status') return json(res, { connectors: Object.fromEntries(Object.entries(await gateway.discover()).map(([k]) => [k, true])), health: skald.health, uptime: process.uptime() });
       if (p === '/api/people' && req.method === 'GET') return json(res, { people: store.people.list().filter((x) => !guest || x.id === guest.id).map(skald.personView) });
       if (p === '/api/people' && req.method === 'POST') {
