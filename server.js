@@ -310,21 +310,23 @@ function createServer(skald = createSkald()) {
 
       // ----- public sandbox: /try gives a visitor their own throwaway copy of Grandma Ada -----
       if (p === '/try' && (req.method === 'GET' || req.method === 'HEAD')) {
-        if (req.method === 'HEAD') { res.writeHead(303, { Location: '/' }); return res.end(); }
         let g = guests.fromCookie(req.headers.cookie);
         if (!g) {
           const r = await guests.createGuest(clientIp(req), skald.memoryFor());
           if (r.error) return send(res, r.status, page('Sandbox full', `<a class="brand" href="/"><img src="/logo-192.png" alt="">Skald</a><h1>${esc(r.error)}</h1><p>The listen page for the demo chapter is always open: <a href="/s/bruhwudcm5">Selling akara at Itoku market</a>.</p>`), 'text/html; charset=utf-8');
           g = r.person;
         }
-        res.writeHead(303, { Location: '/', 'Set-Cookie': `skaldg=${guests.cookieValue(g.id)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}` });
-        return res.end();
+        const cookie = `skaldg=${guests.cookieValue(g.id)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
+        // Lightweight wake page first (no Pinecone wait). Browser then loads the interview at /.
+        const wake = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=/"><title>Getting your sandbox ready · Skald</title><style>body{margin:0;background:#FBF6EE;color:#2B1E16;font:18px/1.5 system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:1.5rem;text-align:center}p{max-width:24rem}</style></head><body><p>Getting your sandbox ready… Skald is waking the Sprite and setting up your throwaway copy of Grandma Ada.</p><script>location.replace('/')</script></body></html>`;
+        return send(res, 200, wake, 'text/html; charset=utf-8', { 'Set-Cookie': cookie, 'Cache-Control': 'no-store' });
       }
       let guest = null;
       if (!authed(req)) {
         guest = guests.fromCookie(req.headers.cookie);
         const own = guest && new RegExp(`^/api/people/${guest.id}/(open|stories/[a-z0-9]+/(answer|chapter))$`).test(p);
-        const gm = guest && ((p === '/' && req.method === 'GET') || p === '/api/config' || (p === '/api/people' && req.method === 'GET') || p === '/api/status' || (own && req.method === 'POST'));
+        const ttsOk = guest && /^\/api\/tts\/[a-f0-9]{40}\.mp3$/.test(p) && (req.method === 'GET' || req.method === 'HEAD');
+        const gm = guest && ((p === '/' && req.method === 'GET') || p === '/api/config' || (p === '/api/people' && req.method === 'GET') || p === '/api/status' || ttsOk || (own && req.method === 'POST'));
         if (!gm) guest = null;
         else if (/\/(open|answer|chapter)$/.test(p)) {
           const over = guests.spendTurn(clientIp(req));
@@ -352,6 +354,7 @@ function createServer(skald = createSkald()) {
       }
       if ((m = /^\/api\/people\/([a-z0-9-]+)\/open$/.exec(p)) && req.method === 'POST') {
         const b = await readJSONBody(req);
+        if (guest) await guests.whenSeeded(guest.id);
         return json(res, await skald.open(m[1], b.mode, { fresh: !!b.fresh }));
       }
       if ((m = /^\/api\/people\/([a-z0-9-]+)\/stories\/([a-z0-9]+)\/answer$/.exec(p)) && req.method === 'POST') {

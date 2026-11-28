@@ -168,7 +168,8 @@ test('public sandbox: /try gives a guest their own copy; guests cannot reach the
   guests.reset();
   t.after(() => { server.close(); delete process.env.SKALD_PASSCODE; });
   const r = await fetch(base + '/try', { redirect: 'manual', headers: { 'x-forwarded-for': '198.51.100.1' } });
-  assert.strictEqual(r.status, 303);
+  assert.strictEqual(r.status, 200);
+  assert.match(await r.text(), /Getting your sandbox ready/);
   const cookie = r.headers.get('set-cookie').split(';')[0];
   const gh = { cookie, 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.1' };
   const cfg = await (await fetch(base + '/api/config', { headers: gh })).json();
@@ -180,6 +181,9 @@ test('public sandbox: /try gives a guest their own copy; guests cannot reach the
   assert.strictEqual((await fetch(base + '/api/chapters', { headers: gh })).status, 401);
   const open = await (await fetch(base + `/api/people/${cfg.demoPerson}/open`, { method: 'POST', headers: gh, body: '{"mode":"story"}' })).json();
   assert.ok(open.question, 'guest can run the interview loop');
+  assert.match(open.audioUrl, /^\/api\/tts\/[a-f0-9]{40}\.mp3$/);
+  assert.strictEqual((await fetch(base + open.audioUrl, { headers: gh })).status, 200, 'guest can hear the spoken question');
+  assert.strictEqual((await fetch(base + open.audioUrl)).status, 401, 'TTS stays gated without the guest cookie');
   assert.strictEqual((await fetch(base + '/api/people', { headers: { cookie: 'skaldg=guest-aaaaaaaa.' + '0'.repeat(24) } })).status, 401, 'forged cookie rejected');
 });
 
