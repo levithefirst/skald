@@ -10,6 +10,7 @@ const { landingPage, DEMO_ID } = require('./lib/landing');
 const gateway = require('./lib/gateway');
 const guests = require('./lib/guest');
 const timing = require('./lib/timing');
+const { createHerald } = require('./lib/herald');
 
 const PORT = Number(process.env.PORT || 8080);
 const PUBLIC = path.join(__dirname, 'public');
@@ -196,7 +197,9 @@ ${mapRows ? `<div class="card"><h3>What Skald understood (its story map)</h3><ta
 <p class="tiny muted">${esc(wakeNote())}</p>`, '<style>table{width:100%;border-collapse:collapse}th{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;white-space:nowrap}td{padding:.4rem 0;overflow-wrap:anywhere}audio{width:100%}</style>');
 }
 
-function createServer(skald = createSkald()) {
+function createServer(skald = createSkald(), opts = {}) {
+  // Herald watches /api/ in log-only mode (lib/herald.js): it can add an x-herald-would header and nothing else.
+  const herald = opts.herald || createHerald();
   return http.createServer(async (req, res) => {
     if (FIRST_HIT_MS == null) FIRST_HIT_MS = Math.round(process.uptime() * 1000);
     if (timing.on() && req.url.startsWith('/api/') && req.method === 'POST') {
@@ -205,6 +208,7 @@ function createServer(skald = createSkald()) {
     }
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
+    if (p.startsWith('/api/')) await herald.annotate(req, res, p); // never throws, waits at most 300 ms, never changes the answer
     try {
       if (p === '/healthz') return json(res, { ok: true, uptime: process.uptime() });
 

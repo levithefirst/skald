@@ -4,6 +4,8 @@
 
 **Hand your phone to grandma. Skald interviews her about her life, remembers what she told it last time, asks about the gaps, and files each story as a chapter in a family storybook in Box. Every chapter gets a QR code that wakes a sleeping Sprite and plays her telling it in her own voice.**
 
+Herald watches the door in log-only mode: it only adds an `x-herald-would` header to API responses, and never blocks, charges or changes anything (testnet only).
+
 ## Why
 
 - **Stories vanish.** The best ones are told once at a dinner table and never written down.
@@ -111,6 +113,7 @@ Local development works without a Sprite: every connector reports "not set up" a
 | `SKALD_MODEL` | `gpt-oss:20b` | Ollama Cloud model |
 | `SKALD_VOICE` / `SKALD_DEMO_VOICE` | `aura-2-thalia-en` / `aura-2-hera-en` | Deepgram voices for Skald / seeded demo clips |
 | `SKALD_PINECONE_INDEX` | `skald-mem` | Pinecone index name |
+| `HERALD_URL` | unset (off) | Herald's door in log-only mode. Set to `https://useherald.vercel.app` (testnet) to add the `x-herald-would` header to `/api/` responses; see `lib/herald.js` |
 | `SKALD_DEBUG_TIMING` | unset | `1` logs one `[timing]` line per answer (input, recall, model, save, tts_start in ms) plus background upsert, Ollama load/prompt/eval and HTTP send times. Never logs answers |
 | `SKALD_TURN_MODEL_MS` | `4500` | Hard time budget for the interview model per answer; when it is missed, the follow-up is built from her last answer |
 | `SKALD_LOCAL_MODEL` / `SKALD_LOCAL_OLLAMA` | `llama3.2:3b` / `http://127.0.0.1:11434` | The Ollama on the Sprite. The model is loaded lazily by the first conversation turn (that turn uses the built-in reply while it loads; `SKALD_LOCAL_WARM=0` turns the background load off), `keep_alive` `5m` so it unloads before the Sprite sleeps, `num_ctx` 1024. `scripts/sprite-services.sh` creates the `ollama` and `skald` services |

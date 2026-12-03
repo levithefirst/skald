@@ -44,7 +44,7 @@ recreate ollama --cmd "$OLLAMA_BIN" --args "serve" --env "$OLLAMA_ENV"
 #    The wrapper loads .env without echoing it. Note: --args is comma-separated, so the script below has no commas.
 START="cd ${APP_DIR} && set -a && { [ ! -f .env ] || . ./.env; } && set +a && exec ${NODE_BIN} server.js"
 recreate skald --cmd bash --args "-c,${START}" --dir "$APP_DIR" --http-port "$PORT" \
-  --env "PORT=${PORT},NODE_ENV=production,SKALD_LOCAL_OLLAMA=http://${OLLAMA_URL},SKALD_LOCAL_KEEP_ALIVE=5m"
+  --env "PORT=${PORT},NODE_ENV=production,SKALD_LOCAL_OLLAMA=http://${OLLAMA_URL},SKALD_LOCAL_KEEP_ALIVE=5m,HERALD_URL=https://useherald.vercel.app"
 
 [ "$DRY" = 1 ] && exit 0
 echo; sprite-env services list

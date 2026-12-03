@@ -17,6 +17,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "herald-door": "^0.1.1",
     "qrcode": "^1.5.4"
   }
 }
